@@ -1,27 +1,236 @@
-<button id="run" disabled>Connect & List Files</button>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drive Viewer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-800 antialiased">
+  <div class="mx-auto max-w-6xl px-4 py-8">
+    <!-- Header -->
+    <header class="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
+      <div>
+        <h1 class="text-2xl font-bold tracking-tight text-slate-900">Google Drive Viewer</h1>
+        <p class="text-sm text-slate-500">Browse and preview files directly in your browser</p>
+      </div>
 
-<script>
-  const CLIENT_ID = "229768590175-cjd0of7n2ul6j3hp5lb5rj80tm0c7mef.apps.googleusercontent.com";
-  const SCOPE = "https://www.googleapis.com/auth/drive.readonly";
-  let tokenClient;
+      <div class="flex items-center gap-3">
+        <button
+          id="connectBtn"
+          disabled
+          class="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Connect Google Drive
+        </button>
 
-  function initGoogle() {
-    tokenClient = google.accounts.oauth2.initTokenClient({
-      client_id: CLIENT_ID,
-      scope: SCOPE,
-      callback: async (res) => {
-        const r = await fetch(
-          "https://www.googleapis.com/drive/v3/files?pageSize=10&fields=files(id,name)",
-          { headers: { Authorization: `Bearer ${res.access_token}` } }
+        <button
+          id="logoutBtn"
+          class="hidden inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:ring-offset-2"
+        >
+          Disconnect
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main id="app" class="hidden grid-cols-1 gap-6 md:grid-cols-12">
+      <!-- File List Panel -->
+      <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:col-span-4">
+        <div class="mb-3 flex items-center justify-between">
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-500">Files</h2>
+          <button
+            id="refreshBtn"
+            class="text-xs font-medium text-blue-600 hover:text-blue-700"
+          >
+            Refresh
+          </button>
+        </div>
+        <ul id="fileList" class="divide-y divide-slate-100 max-h-[65vh] overflow-y-auto pr-1"></ul>
+      </section>
+
+      <!-- Content Viewer Panel -->
+      <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:col-span-8">
+        <div class="mb-3 flex items-center justify-between border-b border-slate-100 pb-2">
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-500">Content</h2>
+          <span id="activeFileName" class="truncate max-w-xs text-xs font-medium text-slate-400"></span>
+        </div>
+        <pre
+          id="viewer"
+          class="min-h-[420px] max-h-[65vh] overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-4 font-mono text-xs leading-relaxed text-slate-100"
+        >Select a file on the left to view its content.</pre>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const CLIENT_ID = "229768590175-cjd0of7n2ul6j3hp5lb5rj80tm0c7mef.apps.googleusercontent.com";
+    const SCOPE = "https://www.googleapis.com/auth/drive.readonly";
+    const STORAGE_KEY = "gdrive_auth";
+
+    let tokenClient;
+
+    function getSavedToken() {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || "null");
+        if (!saved || !saved.access_token || Date.now() >= saved.expires_at) {
+          sessionStorage.removeItem(STORAGE_KEY);
+          return null;
+        }
+        return saved.access_token;
+      } catch {
+        return null;
+      }
+    }
+
+    function showLoggedInUI() {
+      document.getElementById("connectBtn").classList.add("hidden");
+      document.getElementById("logoutBtn").classList.remove("hidden");
+
+      const app = document.getElementById("app");
+      app.classList.remove("hidden");
+      app.classList.add("grid");
+
+      listFiles();
+    }
+
+    function showLoggedOutUI() {
+      sessionStorage.removeItem(STORAGE_KEY);
+
+      const connectBtn = document.getElementById("connectBtn");
+      connectBtn.classList.remove("hidden");
+      connectBtn.disabled = false;
+
+      document.getElementById("logoutBtn").classList.add("hidden");
+
+      const app = document.getElementById("app");
+      app.classList.add("hidden");
+      app.classList.remove("grid");
+
+      document.getElementById("fileList").innerHTML = "";
+      document.getElementById("activeFileName").textContent = "";
+      document.getElementById("viewer").textContent = "Select a file on the left to view its content.";
+    }
+
+    async function driveFetch(url) {
+      const token = getSavedToken();
+      if (!token) {
+        showLoggedOutUI();
+        throw new Error("Session expired. Please connect again.");
+      }
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) {
+        showLoggedOutUI();
+        throw new Error("Unauthorized. Please connect again.");
+      }
+      return res;
+    }
+
+    async function listFiles() {
+      const ul = document.getElementById("fileList");
+      ul.innerHTML = `<li class="py-3 text-sm text-slate-400">Loading files...</li>`;
+      try {
+        const res = await driveFetch(
+          "https://www.googleapis.com/drive/v3/files?pageSize=25&fields=files(id,name,mimeType)"
         );
-        const data = await r.json();
-        console.log(data.files);
-      },
-    });
+        const data = await res.json();
+        ul.innerHTML = "";
 
-    const btn = document.getElementById("run");
-    btn.disabled = false;
-    btn.onclick = () => tokenClient.requestAccessToken();
-  }
-</script>
-<script src="https://accounts.google.com/gsi/client" onload="initGoogle()"></script>
+        if (!data.files || data.files.length === 0) {
+          ul.innerHTML = `<li class="py-3 text-sm text-slate-400">No files found.</li>`;
+          return;
+        }
+
+        for (const file of data.files) {
+          const li = document.createElement("li");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className =
+            "w-full rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-blue-50 hover:text-blue-700 focus:bg-blue-50 focus:text-blue-700 focus:outline-none truncate";
+          btn.textContent = file.name;
+          btn.title = file.name;
+          btn.onclick = () => viewFile(file);
+          li.appendChild(btn);
+          ul.appendChild(li);
+        }
+      } catch (err) {
+        ul.innerHTML = `<li class="py-3 text-sm text-red-600">${err.message}</li>`;
+      }
+    }
+
+    async function viewFile(file) {
+      const viewer = document.getElementById("viewer");
+      const activeName = document.getElementById("activeFileName");
+      activeName.textContent = file.name;
+      viewer.textContent = `Loading ${file.name}...`;
+
+      try {
+        let res;
+        if (file.mimeType === "application/vnd.google-apps.document") {
+          res = await driveFetch(
+            `https://www.googleapis.com/drive/v3/files/${file.id}/export?mimeType=text/plain`
+          );
+        } else if (file.mimeType === "application/vnd.google-apps.spreadsheet") {
+          res = await driveFetch(
+            `https://www.googleapis.com/drive/v3/files/${file.id}/export?mimeType=text/csv`
+          );
+        } else if (file.mimeType.startsWith("application/vnd.google-apps.")) {
+          viewer.textContent = `Cannot preview native Google type (${file.mimeType}) as text.`;
+          return;
+        } else {
+          res = await driveFetch(
+            `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`
+          );
+        }
+
+        if (!res.ok) {
+          viewer.textContent = `Failed to load content (${res.status}).`;
+          return;
+        }
+
+        const text = await res.text();
+        viewer.textContent = text.slice(0, 20000) || "(Empty file)";
+      } catch (err) {
+        viewer.textContent = err.message;
+      }
+    }
+
+    function initGoogle() {
+      tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: CLIENT_ID,
+        scope: SCOPE,
+        callback: (response) => {
+          if (response.error || !response.access_token) {
+            console.error(response);
+            return;
+          }
+          const expiresInSec = Number(response.expires_in || 3600);
+          sessionStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({
+              access_token: response.access_token,
+              expires_at: Date.now() + (expiresInSec - 30) * 1000,
+            })
+          );
+          showLoggedInUI();
+        },
+      });
+
+      document.getElementById("connectBtn").onclick = () => {
+        tokenClient.requestAccessToken({ prompt: "" });
+      };
+      document.getElementById("logoutBtn").onclick = showLoggedOutUI;
+      document.getElementById("refreshBtn").onclick = listFiles;
+
+      if (getSavedToken()) {
+        showLoggedInUI();
+      } else {
+        document.getElementById("connectBtn").disabled = false;
+      }
+    }
+  </script>
+  <script src="https://accounts.google.com/gsi/client" onload="initGoogle()"></script>
+</body>
+</html>
