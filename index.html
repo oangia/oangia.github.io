@@ -1,22 +1,27 @@
-<script src="https://accounts.google.com/gsi/client" async defer></script>
-<button id="run">Connect & List Files</button>
+<button id="run" disabled>Connect & List Files</button>
 
 <script>
   const CLIENT_ID = "229768590175-cjd0of7n2ul6j3hp5lb5rj80tm0c7mef.apps.googleusercontent.com";
   const SCOPE = "https://www.googleapis.com/auth/drive.readonly";
+  let tokenClient;
 
-  const tokenClient = google.accounts.oauth2.initTokenClient({
-    client_id: CLIENT_ID,
-    scope: SCOPE,
-    callback: async (res) => {
-      const r = await fetch(
-        "https://www.googleapis.com/drive/v3/files?pageSize=10&fields=files(id,name)",
-        { headers: { Authorization: `Bearer ${res.access_token}` } }
-      );
-      const data = await r.json();
-      console.log(data.files);
-    },
-  });
+  function initGoogle() {
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: CLIENT_ID,
+      scope: SCOPE,
+      callback: async (res) => {
+        const r = await fetch(
+          "https://www.googleapis.com/drive/v3/files?pageSize=10&fields=files(id,name)",
+          { headers: { Authorization: `Bearer ${res.access_token}` } }
+        );
+        const data = await r.json();
+        console.log(data.files);
+      },
+    });
 
-  document.getElementById("run").onclick = () => tokenClient.requestAccessToken();
+    const btn = document.getElementById("run");
+    btn.disabled = false;
+    btn.onclick = () => tokenClient.requestAccessToken();
+  }
 </script>
+<script src="https://accounts.google.com/gsi/client" onload="initGoogle()"></script>
