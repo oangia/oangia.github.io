@@ -1,0 +1,22 @@
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<button id="run">Connect & List Files</button>
+
+<script>
+  const CLIENT_ID = "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com";
+  const SCOPE = "https://www.googleapis.com/auth/drive.readonly";
+
+  const tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: CLIENT_ID,
+    scope: SCOPE,
+    callback: async (res) => {
+      const r = await fetch(
+        "https://www.googleapis.com/drive/v3/files?pageSize=10&fields=files(id,name)",
+        { headers: { Authorization: `Bearer ${res.access_token}` } }
+      );
+      const data = await r.json();
+      console.log(data.files);
+    },
+  });
+
+  document.getElementById("run").onclick = () => tokenClient.requestAccessToken();
+</script>
