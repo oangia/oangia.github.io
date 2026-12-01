@@ -8,11 +8,10 @@
 </head>
 <body class="min-h-screen bg-slate-50 text-slate-800 antialiased">
   <div class="mx-auto max-w-6xl px-4 py-8">
-    <!-- Header -->
     <header class="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
       <div>
         <h1 class="text-2xl font-bold tracking-tight text-slate-900">Google Drive Viewer</h1>
-        <p class="text-sm text-slate-500">Browse and preview files directly in your browser</p>
+        <p class="text-sm text-slate-500">Browse folders and preview files directly in your browser</p>
       </div>
 
       <div class="flex items-center gap-3">
@@ -33,32 +32,32 @@
       </div>
     </header>
 
-    <!-- Main Workspace -->
     <main id="app" class="hidden grid-cols-1 gap-6 md:grid-cols-12">
-      <!-- File List Panel -->
-      <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:col-span-4">
-        <div class="mb-3 flex items-center justify-between">
-          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-500">Files</h2>
+      <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:col-span-5">
+        <div class="mb-2 flex items-center justify-between">
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-500">Explorer</h2>
           <button
             id="refreshBtn"
+            type="button"
             class="text-xs font-medium text-blue-600 hover:text-blue-700"
           >
             Refresh
           </button>
         </div>
-        <ul id="fileList" class="divide-y divide-slate-100 max-h-[65vh] overflow-y-auto pr-1"></ul>
+
+        <div id="breadcrumb" class="mb-3 flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs text-slate-600"></div>
+
+        <ul id="fileList" class="divide-y divide-slate-100 max-h-[60vh] overflow-y-auto pr-1"></ul>
       </section>
 
-      <!-- Content Viewer Panel -->
-      <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:col-span-8">
-        <div class="mb-3 flex items-center justify-between border-b border-slate-100 pb-2">
+      <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:col-span-7">
+        <div class="mb-3 flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
           <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-500">Content</h2>
-          <span id="activeFileName" class="truncate max-w-xs text-xs font-medium text-slate-400"></span>
+          <span id="activeFileMeta" class="truncate max-w-md text-xs font-medium text-slate-400"></span>
         </div>
-        <pre
-          id="viewer"
-          class="min-h-[420px] max-h-[65vh] overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-4 font-mono text-xs leading-relaxed text-slate-100"
-        >Select a file on the left to view its content.</pre>
+        <div id="viewer" class="min-h-[420px] max-h-[60vh] overflow-auto rounded-lg bg-slate-100 p-4">
+          <p class="text-sm text-slate-500">Select a file on the left to view its content.</p>
+        </div>
       </section>
     </main>
   </div>
@@ -67,8 +66,19 @@
     const CLIENT_ID = "229768590175-cjd0of7n2ul6j3hp5lb5rj80tm0c7mef.apps.googleusercontent.com";
     const SCOPE = "https://www.googleapis.com/auth/drive.readonly";
     const STORAGE_KEY = "gdrive_auth";
+    const FOLDER_MIME = "application/vnd.google-apps.folder";
 
     let tokenClient;
+    let currentObjectUrl = null;
+    let folderStack = [{ id: "root", name: "My Drive" }];
+    let nextPageToken = null;
+
+    function revokeCurrentUrl() {
+      if (currentObjectUrl) {
+        URL.revokeObjectURL(currentObjectUrl);
+        currentObjectUrl = null;
+      }
+    }
 
     function getSavedToken() {
       try {
@@ -91,11 +101,15 @@
       app.classList.remove("hidden");
       app.classList.add("grid");
 
-      listFiles();
+      renderBreadcrumb();
+      listFiles(false);
     }
 
     function showLoggedOutUI() {
+      revokeCurrentUrl();
       sessionStorage.removeItem(STORAGE_KEY);
+      folderStack = [{ id: "root", name: "My Drive" }];
+      nextPageToken = null;
 
       const connectBtn = document.getElementById("connectBtn");
       connectBtn.classList.remove("hidden");
@@ -107,9 +121,45 @@
       app.classList.add("hidden");
       app.classList.remove("grid");
 
+      document.getElementById("breadcrumb").innerHTML = "";
       document.getElementById("fileList").innerHTML = "";
-      document.getElementById("activeFileName").textContent = "";
-      document.getElementById("viewer").textContent = "Select a file on the left to view its content.";
+      document.getElementById("activeFileMeta").textContent = "";
+      document.getElementById("viewer").innerHTML =
+        `<p class="text-sm text-slate-500">Select a file on the left to view its content.</p>`;
+    }
+
+    function renderBreadcrumb() {
+      const bar = document.getElementById("breadcrumb");
+      bar.innerHTML = "";
+
+      folderStack.forEach((folder, idx) => {
+        if (idx > 0) {
+          const sep = document.createElement("span");
+          sep.textContent = "/";
+          sep.className = "text-slate-400";
+          bar.appendChild(sep);
+        }
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = folder.name;
+        btn.className =
+          idx === folderStack.length - 1
+            ? "font-semibold text-slate-900"
+            : "hover:text-blue-600 underline-offset-2 hover:underline";
+        btn.onclick = () => {
+          folderStack = folderStack.slice(0, idx + 1);
+          renderBreadcrumb();
+          listFiles(false);
+        };
+        bar.appendChild(btn);
+      });
+    }
+
+    function enterFolder(folder) {
+      folderStack.push({ id: folder.id, name: folder.name });
+      renderBreadcrumb();
+      listFiles(false);
     }
 
     async function driveFetch(url) {
@@ -128,73 +178,208 @@
       return res;
     }
 
-    async function listFiles() {
+    async function listFiles(append = false) {
       const ul = document.getElementById("fileList");
-      ul.innerHTML = `<li class="py-3 text-sm text-slate-400">Loading files...</li>`;
-      try {
-        const res = await driveFetch(
-          "https://www.googleapis.com/drive/v3/files?pageSize=25&fields=files(id,name,mimeType)"
-        );
-        const data = await res.json();
-        ul.innerHTML = "";
+      const currentFolder = folderStack[folderStack.length - 1];
 
-        if (!data.files || data.files.length === 0) {
-          ul.innerHTML = `<li class="py-3 text-sm text-slate-400">No files found.</li>`;
+      if (!append) {
+        nextPageToken = null;
+        ul.innerHTML = `<li class="py-3 text-sm text-slate-400">Loading...</li>`;
+      }
+
+      try {
+        const q = encodeURIComponent(`'${currentFolder.id}' in parents and trashed = false`);
+        let url =
+          `https://www.googleapis.com/drive/v3/files?pageSize=100` +
+          `&q=${q}` +
+          `&orderBy=folder,name` +
+          `&fields=nextPageToken,files(id,name,mimeType)`;
+
+        if (append && nextPageToken) {
+          url += `&pageToken=${encodeURIComponent(nextPageToken)}`;
+        }
+
+        const res = await driveFetch(url);
+        const data = await res.json();
+        nextPageToken = data.nextPageToken || null;
+
+        if (!append) ul.innerHTML = "";
+        const oldMoreBtn = document.getElementById("loadMoreRow");
+        if (oldMoreBtn) oldMoreBtn.remove();
+
+        const items = data.files || [];
+        if (!append && items.length === 0) {
+          ul.innerHTML = `<li class="py-3 text-sm text-slate-400">This folder is empty.</li>`;
           return;
         }
 
-        for (const file of data.files) {
+        for (const item of items) {
+          const isFolder = item.mimeType === FOLDER_MIME;
           const li = document.createElement("li");
           const btn = document.createElement("button");
           btn.type = "button";
-          btn.className =
-            "w-full rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-blue-50 hover:text-blue-700 focus:bg-blue-50 focus:text-blue-700 focus:outline-none truncate";
-          btn.textContent = file.name;
-          btn.title = file.name;
-          btn.onclick = () => viewFile(file);
+          btn.className = isFolder
+            ? "flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-amber-800 transition hover:bg-amber-50 focus:bg-amber-50 focus:outline-none truncate"
+            : "flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-blue-50 hover:text-blue-700 focus:bg-blue-50 focus:text-blue-700 focus:outline-none truncate";
+
+          const badge = document.createElement("span");
+          badge.className = isFolder
+            ? "shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-800"
+            : "shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-500";
+          badge.textContent = isFolder ? "DIR" : "FILE";
+
+          const label = document.createElement("span");
+          label.className = "truncate";
+          label.textContent = item.name;
+
+          btn.appendChild(badge);
+          btn.appendChild(label);
+          btn.title = `${item.name} (${item.mimeType})`;
+          btn.onclick = () => (isFolder ? enterFolder(item) : viewFile(item));
+
           li.appendChild(btn);
           ul.appendChild(li);
         }
+
+        if (nextPageToken) {
+          const moreLi = document.createElement("li");
+          moreLi.id = "loadMoreRow";
+          moreLi.className = "pt-3";
+          const moreBtn = document.createElement("button");
+          moreBtn.type = "button";
+          moreBtn.className =
+            "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50";
+          moreBtn.textContent = "Load more (next 100)";
+          moreBtn.onclick = () => listFiles(true);
+          moreLi.appendChild(moreBtn);
+          ul.appendChild(moreLi);
+        }
       } catch (err) {
-        ul.innerHTML = `<li class="py-3 text-sm text-red-600">${err.message}</li>`;
+        if (!append) {
+          ul.innerHTML = `<li class="py-3 text-sm text-red-600">${escapeHtml(err.message)}</li>`;
+        }
       }
     }
 
-    async function viewFile(file) {
+    function isTextMime(mimeType) {
+      if (!mimeType) return false;
+      return (
+        mimeType.startsWith("text/") ||
+        [
+          "application/json",
+          "application/xml",
+          "application/javascript",
+          "application/x-sh",
+          "application/yaml",
+          "application/x-yaml",
+        ].includes(mimeType)
+      );
+    }
+
+    function renderDownloadFallback(blobUrl, file, message) {
       const viewer = document.getElementById("viewer");
-      const activeName = document.getElementById("activeFileName");
-      activeName.textContent = file.name;
-      viewer.textContent = `Loading ${file.name}...`;
+      viewer.innerHTML = "";
+
+      const box = document.createElement("div");
+      box.className = "flex flex-col items-start gap-3";
+
+      const p = document.createElement("p");
+      p.className = "text-sm text-slate-700";
+      p.textContent = message || `Preview not supported for ${file.mimeType || "this file type"}.`;
+
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = file.name;
+      link.className =
+        "inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700";
+      link.textContent = `Download ${file.name}`;
+
+      box.appendChild(p);
+      box.appendChild(link);
+      viewer.appendChild(box);
+    }
+
+    async function viewFile(file) {
+      revokeCurrentUrl();
+      const viewer = document.getElementById("viewer");
+      const activeMeta = document.getElementById("activeFileMeta");
+
+      activeMeta.textContent = `${file.name} • ${file.mimeType}`;
+      viewer.innerHTML = `<p class="text-sm text-slate-500">Loading ${file.name}...</p>`;
 
       try {
-        let res;
         if (file.mimeType === "application/vnd.google-apps.document") {
-          res = await driveFetch(
+          const res = await driveFetch(
             `https://www.googleapis.com/drive/v3/files/${file.id}/export?mimeType=text/plain`
           );
-        } else if (file.mimeType === "application/vnd.google-apps.spreadsheet") {
-          res = await driveFetch(
+          if (!res.ok) throw new Error(`Failed to export Doc (${res.status})`);
+          const text = await res.text();
+          viewer.innerHTML = `<pre class="whitespace-pre-wrap rounded-lg bg-slate-900 p-4 font-mono text-xs leading-relaxed text-slate-100">${escapeHtml(
+            text.slice(0, 50000) || "(Empty document)"
+          )}</pre>`;
+          return;
+        }
+
+        if (file.mimeType === "application/vnd.google-apps.spreadsheet") {
+          const res = await driveFetch(
             `https://www.googleapis.com/drive/v3/files/${file.id}/export?mimeType=text/csv`
           );
-        } else if (file.mimeType.startsWith("application/vnd.google-apps.")) {
-          viewer.textContent = `Cannot preview native Google type (${file.mimeType}) as text.`;
+          if (!res.ok) throw new Error(`Failed to export Sheet (${res.status})`);
+          const csv = await res.text();
+          viewer.innerHTML = `<pre class="whitespace-pre-wrap rounded-lg bg-slate-900 p-4 font-mono text-xs leading-relaxed text-slate-100">${escapeHtml(
+            csv.slice(0, 50000) || "(Empty spreadsheet)"
+          )}</pre>`;
           return;
+        }
+
+        if (file.mimeType.startsWith("application/vnd.google-apps.")) {
+          viewer.innerHTML = `<p class="text-sm text-amber-700">Native Google format (${file.mimeType}) cannot be previewed directly here.</p>`;
+          return;
+        }
+
+        const res = await driveFetch(
+          `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`
+        );
+        if (!res.ok) throw new Error(`Failed to load file (${res.status})`);
+
+        if (isTextMime(file.mimeType)) {
+          const text = await res.text();
+          viewer.innerHTML = `<pre class="whitespace-pre-wrap rounded-lg bg-slate-900 p-4 font-mono text-xs leading-relaxed text-slate-100">${escapeHtml(
+            text.slice(0, 50000) || "(Empty file)"
+          )}</pre>`;
+          return;
+        }
+
+        const blob = await res.blob();
+        const effectiveType = blob.type || file.mimeType || "application/octet-stream";
+        currentObjectUrl = URL.createObjectURL(new Blob([blob], { type: effectiveType }));
+
+        if (effectiveType.startsWith("image/")) {
+          viewer.innerHTML = `<img src="${currentObjectUrl}" alt="${escapeHtml(
+            file.name
+          )}" class="mx-auto max-h-[54vh] rounded-lg object-contain" />`;
+        } else if (effectiveType === "application/pdf") {
+          viewer.innerHTML = `<iframe src="${currentObjectUrl}" class="h-[54vh] w-full rounded-lg border border-slate-200 bg-white" title="${escapeHtml(
+            file.name
+          )}"></iframe>`;
+        } else if (effectiveType.startsWith("video/")) {
+          viewer.innerHTML = `<video src="${currentObjectUrl}" controls class="max-h-[54vh] w-full rounded-lg bg-black"></video>`;
+        } else if (effectiveType.startsWith("audio/")) {
+          viewer.innerHTML = `<audio src="${currentObjectUrl}" controls class="w-full"></audio>`;
         } else {
-          res = await driveFetch(
-            `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`
-          );
+          renderDownloadFallback(currentObjectUrl, file);
         }
-
-        if (!res.ok) {
-          viewer.textContent = `Failed to load content (${res.status}).`;
-          return;
-        }
-
-        const text = await res.text();
-        viewer.textContent = text.slice(0, 20000) || "(Empty file)";
       } catch (err) {
-        viewer.textContent = err.message;
+        viewer.innerHTML = `<p class="text-sm text-red-600">${escapeHtml(err.message)}</p>`;
       }
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
     }
 
     function initGoogle() {
@@ -222,7 +407,7 @@
         tokenClient.requestAccessToken({ prompt: "" });
       };
       document.getElementById("logoutBtn").onclick = showLoggedOutUI;
-      document.getElementById("refreshBtn").onclick = listFiles;
+      document.getElementById("refreshBtn").onclick = () => listFiles(false);
 
       if (getSavedToken()) {
         showLoggedInUI();
