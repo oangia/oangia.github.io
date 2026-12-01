@@ -3,67 +3,75 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Drive Picker Viewer</title>
+  <title>Drive Viewer</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script type="module" src="https://unpkg.com/@googleworkspace/drive-picker-element"></script>
 </head>
 <body class="min-h-screen bg-slate-50 text-slate-800 antialiased">
-  <div class="mx-auto max-w-5xl px-4 py-8">
-    <header class="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
+  <div class="mx-auto max-w-6xl px-4 py-8">
+    <header class="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
       <div>
-        <h1 class="text-2xl font-bold tracking-tight text-slate-900">Google Drive Picker</h1>
-        <p class="text-sm text-slate-500">Prebuilt Google Picker UI + content preview</p>
+        <h1 class="text-2xl font-bold tracking-tight text-slate-900">Google Drive Viewer</h1>
+        <p class="text-sm text-slate-500">Browse folders and preview files directly in your browser</p>
       </div>
 
       <div class="flex items-center gap-3">
         <button
-          id="openPickerBtn"
-          type="button"
-          class="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700"
+          id="connectBtn"
+          disabled
+          class="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          Pick from Drive
+          Connect Google Drive
         </button>
 
         <button
           id="logoutBtn"
-          type="button"
-          class="hidden inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-100"
+          class="hidden inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:ring-offset-2"
         >
           Disconnect
         </button>
       </div>
     </header>
 
-    <drive-picker
-      id="picker"
-      client-id="229768590175-cjd0of7n2ul6j3hp5lb5rj80tm0c7mef.apps.googleusercontent.com"
-      app-id="229768590175"
-      scope="https://www.googleapis.com/auth/drive.readonly"
-    >
-      <drive-picker-docs-view></drive-picker-docs-view>
-    </drive-picker>
+    <main id="app" class="hidden grid-cols-1 gap-6 md:grid-cols-12">
+      <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:col-span-5">
+        <div class="mb-2 flex items-center justify-between">
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-500">Explorer</h2>
+          <button
+            id="refreshBtn"
+            type="button"
+            class="text-xs font-medium text-blue-600 hover:text-blue-700"
+          >
+            Refresh
+          </button>
+        </div>
 
-    <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div class="mb-3 flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
-        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-500">Content</h2>
-        <span id="activeFileMeta" class="truncate max-w-md text-xs font-medium text-slate-400"></span>
-      </div>
-      <div id="viewer" class="min-h-[420px] max-h-[65vh] overflow-auto rounded-lg bg-slate-100 p-4">
-        <p class="text-sm text-slate-500">Click "Pick from Drive" to browse folders and select a file.</p>
-      </div>
-    </section>
+        <div id="breadcrumb" class="mb-3 flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs text-slate-600"></div>
+
+        <ul id="fileList" class="divide-y divide-slate-100 max-h-[60vh] overflow-y-auto pr-1"></ul>
+      </section>
+
+      <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:col-span-7">
+        <div class="mb-3 flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-500">Content</h2>
+          <span id="activeFileMeta" class="truncate max-w-md text-xs font-medium text-slate-400"></span>
+        </div>
+        <div id="viewer" class="min-h-[420px] max-h-[60vh] overflow-auto rounded-lg bg-slate-100 p-4">
+          <p class="text-sm text-slate-500">Select a file on the left to view its content.</p>
+        </div>
+      </section>
+    </main>
   </div>
 
   <script>
-    const STORAGE_KEY = "gdrive_picker_token";
-    const picker = document.getElementById("picker");
-    const openPickerBtn = document.getElementById("openPickerBtn");
-    const logoutBtn = document.getElementById("logoutBtn");
-    const viewer = document.getElementById("viewer");
-    const activeMeta = document.getElementById("activeFileMeta");
+    const CLIENT_ID = "229768590175-cjd0of7n2ul6j3hp5lb5rj80tm0c7mef.apps.googleusercontent.com";
+    const SCOPE = "https://www.googleapis.com/auth/drive.readonly";
+    const STORAGE_KEY = "gdrive_auth";
+    const FOLDER_MIME = "application/vnd.google-apps.folder";
 
-    let accessToken = null;
+    let tokenClient;
     let currentObjectUrl = null;
+    let folderStack = [{ id: "root", name: "My Drive" }];
+    let nextPageToken = null;
 
     function revokeCurrentUrl() {
       if (currentObjectUrl) {
@@ -72,19 +80,7 @@
       }
     }
 
-    function saveToken(token, expiresInSec = 3600) {
-      accessToken = token;
-      sessionStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          access_token: token,
-          expires_at: Date.now() + (Number(expiresInSec) - 30) * 1000,
-        })
-      );
-      logoutBtn.classList.remove("hidden");
-    }
-
-    function loadSavedToken() {
+    function getSavedToken() {
       try {
         const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || "null");
         if (!saved || !saved.access_token || Date.now() >= saved.expires_at) {
@@ -97,14 +93,172 @@
       }
     }
 
-    function disconnect() {
+    function showLoggedInUI() {
+      document.getElementById("connectBtn").classList.add("hidden");
+      document.getElementById("logoutBtn").classList.remove("hidden");
+
+      const app = document.getElementById("app");
+      app.classList.remove("hidden");
+      app.classList.add("grid");
+
+      renderBreadcrumb();
+      listFiles(false);
+    }
+
+    function showLoggedOutUI() {
       revokeCurrentUrl();
-      accessToken = null;
       sessionStorage.removeItem(STORAGE_KEY);
-      picker.removeAttribute("oauth-token");
-      logoutBtn.classList.add("hidden");
-      activeMeta.textContent = "";
-      viewer.innerHTML = `<p class="text-sm text-slate-500">Disconnected. Click "Pick from Drive" to connect again.</p>`;
+      folderStack = [{ id: "root", name: "My Drive" }];
+      nextPageToken = null;
+
+      const connectBtn = document.getElementById("connectBtn");
+      connectBtn.classList.remove("hidden");
+      connectBtn.disabled = false;
+
+      document.getElementById("logoutBtn").classList.add("hidden");
+
+      const app = document.getElementById("app");
+      app.classList.add("hidden");
+      app.classList.remove("grid");
+
+      document.getElementById("breadcrumb").innerHTML = "";
+      document.getElementById("fileList").innerHTML = "";
+      document.getElementById("activeFileMeta").textContent = "";
+      document.getElementById("viewer").innerHTML =
+        `<p class="text-sm text-slate-500">Select a file on the left to view its content.</p>`;
+    }
+
+    function renderBreadcrumb() {
+      const bar = document.getElementById("breadcrumb");
+      bar.innerHTML = "";
+
+      folderStack.forEach((folder, idx) => {
+        if (idx > 0) {
+          const sep = document.createElement("span");
+          sep.textContent = "/";
+          sep.className = "text-slate-400";
+          bar.appendChild(sep);
+        }
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = folder.name;
+        btn.className =
+          idx === folderStack.length - 1
+            ? "font-semibold text-slate-900"
+            : "hover:text-blue-600 underline-offset-2 hover:underline";
+        btn.onclick = () => {
+          folderStack = folderStack.slice(0, idx + 1);
+          renderBreadcrumb();
+          listFiles(false);
+        };
+        bar.appendChild(btn);
+      });
+    }
+
+    function enterFolder(folder) {
+      folderStack.push({ id: folder.id, name: folder.name });
+      renderBreadcrumb();
+      listFiles(false);
+    }
+
+    async function driveFetch(url) {
+      const token = getSavedToken();
+      if (!token) {
+        showLoggedOutUI();
+        throw new Error("Session expired. Please connect again.");
+      }
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) {
+        showLoggedOutUI();
+        throw new Error("Unauthorized. Please connect again.");
+      }
+      return res;
+    }
+
+    async function listFiles(append = false) {
+      const ul = document.getElementById("fileList");
+      const currentFolder = folderStack[folderStack.length - 1];
+
+      if (!append) {
+        nextPageToken = null;
+        ul.innerHTML = `<li class="py-3 text-sm text-slate-400">Loading...</li>`;
+      }
+
+      try {
+        const q = encodeURIComponent(`'${currentFolder.id}' in parents and trashed = false`);
+        let url =
+          `https://www.googleapis.com/drive/v3/files?pageSize=100` +
+          `&q=${q}` +
+          `&orderBy=folder,name` +
+          `&fields=nextPageToken,files(id,name,mimeType)`;
+
+        if (append && nextPageToken) {
+          url += `&pageToken=${encodeURIComponent(nextPageToken)}`;
+        }
+
+        const res = await driveFetch(url);
+        const data = await res.json();
+        nextPageToken = data.nextPageToken || null;
+
+        if (!append) ul.innerHTML = "";
+        const oldMoreBtn = document.getElementById("loadMoreRow");
+        if (oldMoreBtn) oldMoreBtn.remove();
+
+        const items = data.files || [];
+        if (!append && items.length === 0) {
+          ul.innerHTML = `<li class="py-3 text-sm text-slate-400">This folder is empty.</li>`;
+          return;
+        }
+
+        for (const item of items) {
+          const isFolder = item.mimeType === FOLDER_MIME;
+          const li = document.createElement("li");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = isFolder
+            ? "flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-amber-800 transition hover:bg-amber-50 focus:bg-amber-50 focus:outline-none truncate"
+            : "flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-blue-50 hover:text-blue-700 focus:bg-blue-50 focus:text-blue-700 focus:outline-none truncate";
+
+          const badge = document.createElement("span");
+          badge.className = isFolder
+            ? "shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-800"
+            : "shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-500";
+          badge.textContent = isFolder ? "DIR" : "FILE";
+
+          const label = document.createElement("span");
+          label.className = "truncate";
+          label.textContent = item.name;
+
+          btn.appendChild(badge);
+          btn.appendChild(label);
+          btn.title = `${item.name} (${item.mimeType})`;
+          btn.onclick = () => (isFolder ? enterFolder(item) : viewFile(item));
+
+          li.appendChild(btn);
+          ul.appendChild(li);
+        }
+
+        if (nextPageToken) {
+          const moreLi = document.createElement("li");
+          moreLi.id = "loadMoreRow";
+          moreLi.className = "pt-3";
+          const moreBtn = document.createElement("button");
+          moreBtn.type = "button";
+          moreBtn.className =
+            "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50";
+          moreBtn.textContent = "Load more (next 100)";
+          moreBtn.onclick = () => listFiles(true);
+          moreLi.appendChild(moreBtn);
+          ul.appendChild(moreLi);
+        }
+      } catch (err) {
+        if (!append) {
+          ul.innerHTML = `<li class="py-3 text-sm text-red-600">${escapeHtml(err.message)}</li>`;
+        }
+      }
     }
 
     function isTextMime(mimeType) {
@@ -122,33 +276,36 @@
       );
     }
 
-    function escapeHtml(str) {
-      return String(str)
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;");
-    }
+    function renderDownloadFallback(blobUrl, file, message) {
+      const viewer = document.getElementById("viewer");
+      viewer.innerHTML = "";
 
-    async function driveFetch(url) {
-      const token = accessToken || loadSavedToken();
-      if (!token) {
-        throw new Error("Missing access token. Pick a file to authenticate.");
-      }
-      const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.status === 401) {
-        disconnect();
-        throw new Error("Token expired. Please pick a file again.");
-      }
-      return res;
+      const box = document.createElement("div");
+      box.className = "flex flex-col items-start gap-3";
+
+      const p = document.createElement("p");
+      p.className = "text-sm text-slate-700";
+      p.textContent = message || `Preview not supported for ${file.mimeType || "this file type"}.`;
+
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = file.name;
+      link.className =
+        "inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700";
+      link.textContent = `Download ${file.name}`;
+
+      box.appendChild(p);
+      box.appendChild(link);
+      viewer.appendChild(box);
     }
 
     async function viewFile(file) {
       revokeCurrentUrl();
+      const viewer = document.getElementById("viewer");
+      const activeMeta = document.getElementById("activeFileMeta");
+
       activeMeta.textContent = `${file.name} • ${file.mimeType}`;
-      viewer.innerHTML = `<p class="text-sm text-slate-500">Loading ${escapeHtml(file.name)}...</p>`;
+      viewer.innerHTML = `<p class="text-sm text-slate-500">Loading ${file.name}...</p>`;
 
       try {
         if (file.mimeType === "application/vnd.google-apps.document") {
@@ -176,9 +333,7 @@
         }
 
         if (file.mimeType.startsWith("application/vnd.google-apps.")) {
-          viewer.innerHTML = `<p class="text-sm text-amber-700">Native Google format (${escapeHtml(
-            file.mimeType
-          )}) cannot be previewed directly here.</p>`;
+          viewer.innerHTML = `<p class="text-sm text-amber-700">Native Google format (${file.mimeType}) cannot be previewed directly here.</p>`;
           return;
         }
 
@@ -202,64 +357,65 @@
         if (effectiveType.startsWith("image/")) {
           viewer.innerHTML = `<img src="${currentObjectUrl}" alt="${escapeHtml(
             file.name
-          )}" class="mx-auto max-h-[56vh] rounded-lg object-contain" />`;
+          )}" class="mx-auto max-h-[54vh] rounded-lg object-contain" />`;
         } else if (effectiveType === "application/pdf") {
-          viewer.innerHTML = `<iframe src="${currentObjectUrl}" class="h-[56vh] w-full rounded-lg border border-slate-200 bg-white" title="${escapeHtml(
+          viewer.innerHTML = `<iframe src="${currentObjectUrl}" class="h-[54vh] w-full rounded-lg border border-slate-200 bg-white" title="${escapeHtml(
             file.name
           )}"></iframe>`;
         } else if (effectiveType.startsWith("video/")) {
-          viewer.innerHTML = `<video src="${currentObjectUrl}" controls class="max-h-[56vh] w-full rounded-lg bg-black"></video>`;
+          viewer.innerHTML = `<video src="${currentObjectUrl}" controls class="max-h-[54vh] w-full rounded-lg bg-black"></video>`;
         } else if (effectiveType.startsWith("audio/")) {
           viewer.innerHTML = `<audio src="${currentObjectUrl}" controls class="w-full"></audio>`;
         } else {
-          viewer.innerHTML = `
-            <div class="flex flex-col items-start gap-3">
-              <p class="text-sm text-slate-700">Preview not supported for ${escapeHtml(effectiveType)}.</p>
-              <a href="${currentObjectUrl}" download="${escapeHtml(
-                file.name
-              )}" class="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
-                Download ${escapeHtml(file.name)}
-              </a>
-            </div>`;
+          renderDownloadFallback(currentObjectUrl, file);
         }
       } catch (err) {
         viewer.innerHTML = `<p class="text-sm text-red-600">${escapeHtml(err.message)}</p>`;
       }
     }
 
-    const saved = loadSavedToken();
-    if (saved) {
-      accessToken = saved;
-      picker.setAttribute("oauth-token", saved);
-      logoutBtn.classList.remove("hidden");
+    function escapeHtml(str) {
+      return String(str)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
     }
 
-    openPickerBtn.onclick = () => {
-      picker.visible = true;
-    };
+    function initGoogle() {
+      tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: CLIENT_ID,
+        scope: SCOPE,
+        callback: (response) => {
+          if (response.error || !response.access_token) {
+            console.error(response);
+            return;
+          }
+          const expiresInSec = Number(response.expires_in || 3600);
+          sessionStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({
+              access_token: response.access_token,
+              expires_at: Date.now() + (expiresInSec - 30) * 1000,
+            })
+          );
+          showLoggedInUI();
+        },
+      });
 
-    logoutBtn.onclick = disconnect;
+      document.getElementById("connectBtn").onclick = () => {
+        tokenClient.requestAccessToken({ prompt: "" });
+      };
+      document.getElementById("logoutBtn").onclick = showLoggedOutUI;
+      document.getElementById("refreshBtn").onclick = () => listFiles(false);
 
-    picker.addEventListener("picker-oauth-response", (e) => {
-      const detail = e.detail || {};
-      if (detail.access_token) {
-        saveToken(detail.access_token, detail.expires_in);
-        picker.setAttribute("oauth-token", detail.access_token);
+      if (getSavedToken()) {
+        showLoggedInUI();
+      } else {
+        document.getElementById("connectBtn").disabled = false;
       }
-    });
-
-    picker.addEventListener("picker-picked", (e) => {
-      const docs = e.detail?.docs || [];
-      if (docs.length > 0) {
-        viewFile(docs[0]);
-      }
-    });
-
-    picker.addEventListener("picker-error", (e) => {
-      viewer.innerHTML = `<p class="text-sm text-red-600">${escapeHtml(
-        e.detail?.message || "Google Picker error"
-      )}</p>`;
-    });
+    }
   </script>
+  <script src="https://accounts.google.com/gsi/client" onload="initGoogle()"></script>
 </body>
 </html>
