@@ -11,7 +11,7 @@
     <header class="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
       <div>
         <h1 class="text-2xl font-bold tracking-tight text-slate-900">Google Drive Viewer</h1>
-        <p class="text-sm text-slate-500">Browse folders and preview files directly in your browser</p>
+        <p class="text-sm text-slate-500">Browse folders, preview, upload, and manage files</p>
       </div>
 
       <div class="flex items-center gap-3">
@@ -36,13 +36,19 @@
       <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:col-span-5">
         <div class="mb-2 flex items-center justify-between">
           <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-500">Explorer</h2>
-          <button
-            id="refreshBtn"
-            type="button"
-            class="text-xs font-medium text-blue-600 hover:text-blue-700"
-          >
-            Refresh
-          </button>
+          <div class="flex items-center gap-3">
+            <label class="cursor-pointer text-xs font-medium text-emerald-600 hover:text-emerald-700">
+              + Upload
+              <input id="uploadInput" type="file" class="hidden" />
+            </label>
+            <button
+              id="refreshBtn"
+              type="button"
+              class="text-xs font-medium text-blue-600 hover:text-blue-700"
+            >
+              Refresh
+            </button>
+          </div>
         </div>
 
         <div id="breadcrumb" class="mb-3 flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs text-slate-600"></div>
@@ -64,99 +70,78 @@
 
   <script>
     const CLIENT_ID = "229768590175-cjd0of7n2ul6j3hp5lb5rj80tm0c7mef.apps.googleusercontent.com";
+    const SCOPE = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly";
+    const STORAGE_KEY = "gdrive_auth";
     const FOLDER_MIME = "application/vnd.google-apps.folder";
 
     // =========================================================================
-    // 1. STORAGE ADAPTER (Pure data & API logic - zero DOM knowledge)
+    // 1. STANDALONE AUTH (Separated from Storage)
     // =========================================================================
-    class GoogleDriveStorage {
-      constructor({ clientId, onAuthChange }) {
-        this.clientId = clientId;
-        this.onAuthChange = onAuthChange;
-        this.scope = "https://www.googleapis.com/auth/drive.readonly";
-        this.storageKey = "gdrive_auth";
-        this.tokenClient = null;
-      }
+    let tokenClient = null;
+    let onAuthStateChange = null;
 
-      initAuth() {
-        this.tokenClient = google.accounts.oauth2.initTokenClient({
-          client_id: this.clientId,
-          scope: this.scope,
-          callback: (response) => {
-            if (response.error || !response.access_token) {
-              console.error(response);
-              return;
-            }
-            const expiresInSec = Number(response.expires_in || 3600);
-            sessionStorage.setItem(
-              this.storageKey,
-              JSON.stringify({
-                access_token: response.access_token,
-                expires_at: Date.now() + (expiresInSec - 30) * 1000,
-              })
-            );
-            this.onAuthChange?.(true);
-          },
-        });
-
-        this.onAuthChange?.(Boolean(this.getToken()));
-      }
-
-      connect() {
-        this.tokenClient?.requestAccessToken({ prompt: "" });
-      }
-
-      disconnect() {
-        sessionStorage.removeItem(this.storageKey);
-        this.onAuthChange?.(false);
-      }
-
-      getToken() {
-        try {
-          const saved = JSON.parse(sessionStorage.getItem(this.storageKey) || "null");
-          if (!saved || !saved.access_token || Date.now() >= saved.expires_at) {
-            sessionStorage.removeItem(this.storageKey);
-            return null;
-          }
-          return saved.access_token;
-        } catch {
+    function getSavedToken() {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || "null");
+        if (!saved || !saved.access_token || Date.now() >= saved.expires_at) {
+          sessionStorage.removeItem(STORAGE_KEY);
           return null;
         }
+        return saved.access_token;
+      } catch {
+        return null;
+      }
+    }
+
+    function connectGoogle() {
+      tokenClient?.requestAccessToken({ prompt: "" });
+    }
+
+    function disconnectGoogle() {
+      sessionStorage.removeItem(STORAGE_KEY);
+      onAuthStateChange?.(false);
+    }
+
+    function initGoogle() {
+      tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: CLIENT_ID,
+        scope: SCOPE,
+        callback: (response) => {
+          if (response.error || !response.access_token) {
+            console.error(response);
+            return;
+          }
+          const expiresInSec = Number(response.expires_in || 3600);
+          sessionStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({
+              access_token: response.access_token,
+              expires_at: Date.now() + (expiresInSec - 30) * 1000,
+            })
+          );
+          onAuthStateChange?.(true);
+        },
+      });
+
+      onAuthStateChange?.(Boolean(getSavedToken()));
+    }
+
+    // =========================================================================
+    // 2. STORAGE ADAPTER (Strictly 4 methods: listFiles, download, upload, remove)
+    // =========================================================================
+    class GoogleDriveStorage {
+      constructor({ getToken, onUnauthorized }) {
+        this.getToken = getToken;
+        this.onUnauthorized = onUnauthorized;
       }
 
-      async _fetch(url) {
+      async listFiles(folderId = "root", pageToken = null) {
         const token = this.getToken();
         if (!token) {
-          this.disconnect();
+          this.onUnauthorized?.();
           throw new Error("Session expired. Please connect again.");
         }
-        const res = await fetch(url, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.status === 401) {
-          this.disconnect();
-          throw new Error("Unauthorized. Please connect again.");
-        }
-        return res;
-      }
 
-      _isTextMime(mimeType) {
-        if (!mimeType) return false;
-        return (
-          mimeType.startsWith("text/") ||
-          [
-            "application/json",
-            "application/xml",
-            "application/javascript",
-            "application/x-sh",
-            "application/yaml",
-            "application/x-yaml",
-          ].includes(mimeType)
-        );
-      }
-
-      // CORE FUNCTION 1: LIST
-      async listFiles(folderId = "root", pageToken = null) {
         const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
         let url =
           `https://www.googleapis.com/drive/v3/files?pageSize=100` +
@@ -164,66 +149,116 @@
           `&orderBy=folder,name` +
           `&fields=nextPageToken,files(id,name,mimeType)`;
 
-        if (pageToken) {
-          url += `&pageToken=${encodeURIComponent(pageToken)}`;
+        if (pageToken) url += `&pageToken=${encodeURIComponent(pageToken)}`;
+
+        const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.status === 401) {
+          this.onUnauthorized?.();
+          throw new Error("Unauthorized. Please connect again.");
         }
-
-        const res = await this._fetch(url);
         if (!res.ok) throw new Error(`Failed to list files (${res.status})`);
-        const data = await res.json();
 
+        const data = await res.json();
         return {
           files: data.files || [],
           nextPageToken: data.nextPageToken || null,
         };
       }
 
-      // CORE FUNCTION 2: VIEW (Normalized payload for UI)
-      async getFileContent(file) {
+      async download(file) {
+        const token = this.getToken();
+        if (!token) {
+          this.onUnauthorized?.();
+          throw new Error("Session expired. Please connect again.");
+        }
+
+        let url;
+        let exportMime = null;
+
         if (file.mimeType === "application/vnd.google-apps.document") {
-          const res = await this._fetch(
-            `https://www.googleapis.com/drive/v3/files/${file.id}/export?mimeType=text/plain`
-          );
-          if (!res.ok) throw new Error(`Failed to export Doc (${res.status})`);
-          return { kind: "text", text: await res.text(), emptyLabel: "(Empty document)" };
+          exportMime = "text/plain";
+          url = `https://www.googleapis.com/drive/v3/files/${file.id}/export?mimeType=${exportMime}`;
+        } else if (file.mimeType === "application/vnd.google-apps.spreadsheet") {
+          exportMime = "text/csv";
+          url = `https://www.googleapis.com/drive/v3/files/${file.id}/export?mimeType=${exportMime}`;
+        } else if (file.mimeType.startsWith("application/vnd.google-apps.")) {
+          throw new Error(`Native Google format (${file.mimeType}) cannot be downloaded directly.`);
+        } else {
+          url = `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`;
         }
 
-        if (file.mimeType === "application/vnd.google-apps.spreadsheet") {
-          const res = await this._fetch(
-            `https://www.googleapis.com/drive/v3/files/${file.id}/export?mimeType=text/csv`
-          );
-          if (!res.ok) throw new Error(`Failed to export Sheet (${res.status})`);
-          return { kind: "text", text: await res.text(), emptyLabel: "(Empty spreadsheet)" };
+        const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.status === 401) {
+          this.onUnauthorized?.();
+          throw new Error("Unauthorized. Please connect again.");
         }
-
-        if (file.mimeType.startsWith("application/vnd.google-apps.")) {
-          return {
-            kind: "unsupported",
-            message: `Native Google format (${file.mimeType}) cannot be previewed directly here.`,
-          };
-        }
-
-        const res = await this._fetch(
-          `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`
-        );
-        if (!res.ok) throw new Error(`Failed to load file (${res.status})`);
-
-        if (this._isTextMime(file.mimeType)) {
-          return { kind: "text", text: await res.text(), emptyLabel: "(Empty file)" };
-        }
+        if (!res.ok) throw new Error(`Failed to download file (${res.status})`);
 
         const blob = await res.blob();
-        const mimeType = blob.type || file.mimeType || "application/octet-stream";
-        return {
-          kind: "blob",
-          blob: new Blob([blob], { type: mimeType }),
-          mimeType,
+        const mimeType = exportMime || blob.type || file.mimeType || "application/octet-stream";
+        return new Blob([blob], { type: mimeType });
+      }
+
+      async upload(folderId, browserFile) {
+        const token = this.getToken();
+        if (!token) {
+          this.onUnauthorized?.();
+          throw new Error("Session expired. Please connect again.");
+        }
+
+        const metadata = {
+          name: browserFile.name,
+          parents: [folderId || "root"],
         };
+
+        const form = new FormData();
+        form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+        form.append("file", browserFile);
+
+        const res = await fetch(
+          "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType",
+          {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}` },
+            body: form,
+          }
+        );
+        if (res.status === 401) {
+          this.onUnauthorized?.();
+          throw new Error("Unauthorized. Please connect again.");
+        }
+        if (!res.ok) throw new Error(`Failed to upload file (${res.status})`);
+
+        return await res.json();
+      }
+
+      async remove(fileId) {
+        const token = this.getToken();
+        if (!token) {
+          this.onUnauthorized?.();
+          throw new Error("Session expired. Please connect again.");
+        }
+
+        const res = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.status === 401) {
+          this.onUnauthorized?.();
+          throw new Error("Unauthorized. Please connect again.");
+        }
+        if (!res.ok && res.status !== 204) {
+          throw new Error(`Failed to remove file (${res.status})`);
+        }
       }
     }
 
     // =========================================================================
-    // 2. UI CONTROLLER (Pure DOM rendering & user interaction)
+    // 3. UI CONTROLLER (Rendering, preview decoding, & interaction)
     // =========================================================================
     class DriveViewerUI {
       constructor(storage) {
@@ -236,6 +271,7 @@
           connectBtn: document.getElementById("connectBtn"),
           logoutBtn: document.getElementById("logoutBtn"),
           refreshBtn: document.getElementById("refreshBtn"),
+          uploadInput: document.getElementById("uploadInput"),
           app: document.getElementById("app"),
           breadcrumb: document.getElementById("breadcrumb"),
           fileList: document.getElementById("fileList"),
@@ -247,9 +283,21 @@
       }
 
       _bindEvents() {
-        this.els.connectBtn.onclick = () => this.storage.connect();
-        this.els.logoutBtn.onclick = () => this.storage.disconnect();
+        this.els.connectBtn.onclick = connectGoogle;
+        this.els.logoutBtn.onclick = disconnectGoogle;
         this.els.refreshBtn.onclick = () => this.renderList(false);
+        this.els.uploadInput.onchange = async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          e.target.value = "";
+          const currentFolder = this.folderStack[this.folderStack.length - 1];
+          try {
+            await this.storage.upload(currentFolder.id, file);
+            this.renderList(false);
+          } catch (err) {
+            alert(err.message);
+          }
+        };
       }
 
       setAuthenticated(isLoggedIn) {
@@ -291,6 +339,21 @@
           .replaceAll("<", "&lt;")
           .replaceAll(">", "&gt;")
           .replaceAll('"', "&quot;");
+      }
+
+      _isTextMime(mimeType) {
+        if (!mimeType) return false;
+        return (
+          mimeType.startsWith("text/") ||
+          [
+            "application/json",
+            "application/xml",
+            "application/javascript",
+            "application/x-sh",
+            "application/yaml",
+            "application/x-yaml",
+          ].includes(mimeType)
+        );
       }
 
       renderBreadcrumb() {
@@ -354,11 +417,13 @@
           for (const item of files) {
             const isFolder = item.mimeType === FOLDER_MIME;
             const li = document.createElement("li");
+            li.className = "flex items-center justify-between gap-1";
+
             const btn = document.createElement("button");
             btn.type = "button";
             btn.className = isFolder
-              ? "flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-amber-800 transition hover:bg-amber-50 focus:bg-amber-50 focus:outline-none truncate"
-              : "flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-blue-50 hover:text-blue-700 focus:bg-blue-50 focus:text-blue-700 focus:outline-none truncate";
+              ? "flex min-w-0 flex-1 items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-amber-800 transition hover:bg-amber-50 focus:bg-amber-50 focus:outline-none truncate"
+              : "flex min-w-0 flex-1 items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-blue-50 hover:text-blue-700 focus:bg-blue-50 focus:text-blue-700 focus:outline-none truncate";
 
             const badge = document.createElement("span");
             badge.className = isFolder
@@ -375,7 +440,24 @@
             btn.title = `${item.name} (${item.mimeType})`;
             btn.onclick = () => (isFolder ? this.enterFolder(item) : this.renderView(item));
 
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.textContent = "×";
+            delBtn.title = `Remove ${item.name}`;
+            delBtn.className =
+              "shrink-0 rounded px-2 py-1 text-xs font-bold text-slate-400 hover:bg-red-50 hover:text-red-600";
+            delBtn.onclick = async () => {
+              if (!confirm(`Remove "${item.name}"?`)) return;
+              try {
+                await this.storage.remove(item.id);
+                li.remove();
+              } catch (err) {
+                alert(err.message);
+              }
+            };
+
             li.appendChild(btn);
+            li.appendChild(delBtn);
             ul.appendChild(li);
           }
 
@@ -407,22 +489,17 @@
         viewer.innerHTML = `<p class="text-sm text-slate-500">Loading ${this._escapeHtml(file.name)}...</p>`;
 
         try {
-          const result = await this.storage.getFileContent(file);
+          const blob = await this.storage.download(file);
+          const type = blob.type;
 
-          if (result.kind === "text") {
-            const content = result.text.slice(0, 50000) || result.emptyLabel;
+          if (this._isTextMime(type)) {
+            const text = await blob.text();
+            const content = text.slice(0, 50000) || "(Empty file)";
             viewer.innerHTML = `<pre class="whitespace-pre-wrap rounded-lg bg-slate-900 p-4 font-mono text-xs leading-relaxed text-slate-100">${this._escapeHtml(content)}</pre>`;
             return;
           }
 
-          if (result.kind === "unsupported") {
-            viewer.innerHTML = `<p class="text-sm text-amber-700">${this._escapeHtml(result.message)}</p>`;
-            return;
-          }
-
-          // result.kind === "blob"
-          this.currentObjectUrl = URL.createObjectURL(result.blob);
-          const type = result.mimeType;
+          this.currentObjectUrl = URL.createObjectURL(blob);
 
           if (type.startsWith("image/")) {
             viewer.innerHTML = `<img src="${this.currentObjectUrl}" alt="${this._escapeHtml(file.name)}" class="mx-auto max-h-[54vh] rounded-lg object-contain" />`;
@@ -465,18 +542,14 @@
     }
 
     // =========================================================================
-    // 3. BOOTSTRAP
+    // 4. BOOTSTRAP
     // =========================================================================
-    let ui;
     const storage = new GoogleDriveStorage({
-      clientId: CLIENT_ID,
-      onAuthChange: (isLoggedIn) => ui?.setAuthenticated(isLoggedIn),
+      getToken: getSavedToken,
+      onUnauthorized: disconnectGoogle,
     });
-    ui = new DriveViewerUI(storage);
-
-    function initGoogle() {
-      storage.initAuth();
-    }
+    const ui = new DriveViewerUI(storage);
+    onAuthStateChange = (isLoggedIn) => ui.setAuthenticated(isLoggedIn);
   </script>
   <script src="https://accounts.google.com/gsi/client" onload="initGoogle()"></script>
 </body>
