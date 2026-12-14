@@ -150,7 +150,6 @@
         if (error) throw error;
         const rows = data ?? [];
 
-        // Group chunked uploads into one logical entry; keep chunk-0 or non-chunked rows
         const seenUploads = new Set();
         const items = [];
         for (const row of rows) {
@@ -209,7 +208,6 @@
             .single();
 
           if (error) {
-            // Roll back partial chunks if a later chunk fails
             await this.client.from(this.table).delete().eq('upload_id', uploadId);
             throw error;
           }
