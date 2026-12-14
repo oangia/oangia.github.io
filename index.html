@@ -70,13 +70,15 @@
 
     const STORAGE_KEY = 'aes_secret_key';
     const CHUNK_SIZE = 2 * 1024 * 1024; // 2 MB raw bytes per chunk
+    const DOWNLOAD_BATCH_SIZE = 6; // Fetch 6 chunks per request to avoid timeouts
     let db = null;
 
     class SupabaseDatabase {
-      constructor(client, table = 'memo', chunkSize = CHUNK_SIZE) {
+      constructor(client, table = 'memo', chunkSize = CHUNK_SIZE, batchSize = DOWNLOAD_BATCH_SIZE) {
         this.client = client;
         this.table = table;
         this.chunkSize = chunkSize;
+        this.batchSize = batchSize;
       }
 
       // AES-GCM + PBKDF2 Decryption (matches the encryptor app)
@@ -218,10 +220,10 @@
         return firstRow;
       }
 
-      async download(id, fallbackName = 'download') {
+      async download(id, fallbackName = 'download', onProgress = null) {
         const { data: target, error: targetError } = await this.client
           .from(this.table)
-          .select('id, file_name, base64_data, upload_id, mime_type')
+          .select('id, file_name, base64_data, upload_id, total_chunks, mime_type')
           .eq('id', id)
           .single();
 
@@ -230,18 +232,44 @@
 
         let blob;
         if (target.upload_id) {
-          const { data: chunks, error: chunkError } = await this.client
-            .from(this.table)
-            .select('chunk_index, base64_data, mime_type')
-            .eq('upload_id', target.upload_id)
-            .order('chunk_index', { ascending: true });
+          const parts = [];
+          let resolvedMimeType = target.mime_type || 'application/octet-stream';
+          let offset = 0;
+          let expectedTotal = target.total_chunks || null;
 
-          if (chunkError) throw chunkError;
-          if (!chunks || !chunks.length) throw new Error('File chunks not found.');
+          while (true) {
+            const rangeEnd = offset + this.batchSize - 1;
+            const { data: batch, error: batchError } = await this.client
+              .from(this.table)
+              .select('chunk_index, base64_data, total_chunks, mime_type')
+              .eq('upload_id', target.upload_id)
+              .order('chunk_index', { ascending: true })
+              .range(offset, rangeEnd);
 
-          const mimeType = target.mime_type || chunks[0].mime_type || 'application/octet-stream';
-          const parts = chunks.map(c => SupabaseDatabase._rawBase64ToUint8Array(c.base64_data));
-          blob = new Blob(parts, { type: mimeType });
+            if (batchError) throw batchError;
+            if (!batch || !batch.length) break;
+
+            if (!expectedTotal && batch[0].total_chunks) {
+              expectedTotal = batch[0].total_chunks;
+            }
+            if (!target.mime_type && batch[0].mime_type) {
+              resolvedMimeType = batch[0].mime_type;
+            }
+
+            for (const row of batch) {
+              parts.push(SupabaseDatabase._rawBase64ToUint8Array(row.base64_data));
+            }
+
+            offset += batch.length;
+            if (onProgress) {
+              onProgress(parts.length, expectedTotal || parts.length);
+            }
+
+            if (batch.length < this.batchSize) break;
+          }
+
+          if (!parts.length) throw new Error('File chunks not found.');
+          blob = new Blob(parts, { type: resolvedMimeType });
         } else {
           blob = SupabaseDatabase._dataUrlToBlob(target.base64_data);
         }
@@ -348,9 +376,14 @@
           downloadBtn.textContent = 'Download';
           downloadBtn.addEventListener('click', async () => {
             downloadBtn.disabled = true;
+            const prevStatus = listStatus.textContent;
             try {
-              await db.download(item.id, item.file_name);
+              await db.download(item.id, item.file_name, (current, total) => {
+                listStatus.textContent = `Downloading ${item.file_name}: chunk ${current} of ${total}...`;
+              });
+              listStatus.textContent = prevStatus;
             } catch (err) {
+              listStatus.textContent = prevStatus;
               alert('Download failed: ' + err.message);
             } finally {
               downloadBtn.disabled = false;
