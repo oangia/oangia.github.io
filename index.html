@@ -10,13 +10,15 @@
     h2 { margin-bottom: 12px; }
     .box { border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 20px; }
     .row { display: flex; gap: 8px; margin-top: 8px; }
+    .actions { display: flex; gap: 6px; }
     input[type="password"], input[type="text"], input[type="file"] { flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 6px; }
     button { padding: 8px 14px; border: none; border-radius: 6px; background: #111; color: #fff; cursor: pointer; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     button.secondary { background: #eee; color: #111; }
+    button.danger { background: #b91c1c; color: #fff; }
     .status { font-size: 0.9rem; margin-top: 8px; color: #555; }
     ul { list-style: none; padding: 0; margin: 0; }
-    li { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #eee; }
+    li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #eee; }
     .hidden { display: none; }
   </style>
 </head>
@@ -66,29 +68,106 @@
     };
 
     const STORAGE_KEY = 'aes_secret_key';
-    let supabaseClient = null;
+    let db = null;
 
-    // AES-GCM + PBKDF2 Decryption (matches the encryptor app)
-    async function decryptText(encryptedBase64, password) {
-      const raw = Uint8Array.from(atob(encryptedBase64), c => c.charCodeAt(0));
-      const salt = raw.slice(0, 16);
-      const iv = raw.slice(16, 28);
-      const data = raw.slice(28);
+    class SupabaseDatabase {
+      constructor(client, table = 'memo') {
+        this.client = client;
+        this.table = table;
+      }
 
-      const enc = new TextEncoder();
-      const keyMaterial = await crypto.subtle.importKey(
-        'raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']
-      );
-      const aesKey = await crypto.subtle.deriveKey(
-        { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
-        keyMaterial,
-        { name: 'AES-GCM', length: 256 },
-        false,
-        ['decrypt']
-      );
+      // AES-GCM + PBKDF2 Decryption (matches the encryptor app)
+      static async decryptKey(encryptedBase64, password) {
+        const raw = Uint8Array.from(atob(encryptedBase64), c => c.charCodeAt(0));
+        const salt = raw.slice(0, 16);
+        const iv = raw.slice(16, 28);
+        const data = raw.slice(28);
 
-      const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, aesKey, data);
-      return new TextDecoder().decode(decrypted);
+        const enc = new TextEncoder();
+        const keyMaterial = await crypto.subtle.importKey(
+          'raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']
+        );
+        const aesKey = await crypto.subtle.deriveKey(
+          { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+          keyMaterial,
+          { name: 'AES-GCM', length: 256 },
+          false,
+          ['decrypt']
+        );
+
+        const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, aesKey, data);
+        return new TextDecoder().decode(decrypted);
+      }
+
+      static async fromEncryptedConfig(config, password, table = 'memo') {
+        const realAnonKey = await SupabaseDatabase.decryptKey(config.key, password);
+        const client = window.supabase.createClient(config.url, realAnonKey);
+        return new SupabaseDatabase(client, table);
+      }
+
+      static _fileToBase64(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      }
+
+      async list() {
+        const { data, error } = await this.client
+          .from(this.table)
+          .select('id, file_name, created_at')
+          .order('created_at', { ascending: false });
+
+        if (error) throw error;
+        return data ?? [];
+      }
+
+      async upload(file, customName = null) {
+        if (!file) throw new Error('Please select a file first.');
+        const fileName = customName || file.name;
+        const base64Data = await SupabaseDatabase._fileToBase64(file);
+
+        const { data, error } = await this.client
+          .from(this.table)
+          .insert([{ file_name: fileName, base64_data: base64Data }])
+          .select('id, file_name, created_at')
+          .single();
+
+        if (error) throw error;
+        return data;
+      }
+
+      async download(id, fallbackName = 'download') {
+        const { data, error } = await this.client
+          .from(this.table)
+          .select('id, file_name, base64_data')
+          .eq('id', id)
+          .single();
+
+        if (error) throw error;
+
+        const fileName = data.file_name || fallbackName;
+        const a = document.createElement('a');
+        a.href = data.base64_data;
+        a.download = fileName;
+        a.click();
+
+        return data;
+      }
+
+      async remove(id) {
+        const { data, error } = await this.client
+          .from(this.table)
+          .delete()
+          .eq('id', id)
+          .select('id')
+          .single();
+
+        if (error) throw error;
+        return data;
+      }
     }
 
     async function connectSupabase(password) {
@@ -96,8 +175,7 @@
       unlockStatus.textContent = 'Decrypting key...';
 
       try {
-        const realAnonKey = await decryptText(supaConfig.key, password);
-        supabaseClient = window.supabase.createClient(supaConfig.url, realAnonKey);
+        db = await SupabaseDatabase.fromEncryptedConfig(supaConfig, password, 'memo');
 
         if (document.getElementById('rememberKey').checked) {
           localStorage.setItem(STORAGE_KEY, password);
@@ -112,64 +190,65 @@
       }
     }
 
-    function fileToBase64(file) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-    }
-
     async function loadFiles() {
       const listStatus = document.getElementById('listStatus');
       const fileList = document.getElementById('fileList');
       listStatus.textContent = 'Loading...';
       fileList.innerHTML = '';
 
-      const { data, error } = await supabaseClient
-        .from('memo')
-        .select('id, file_name, created_at')
-        .order('created_at', { ascending: false });
+      try {
+        const data = await db.list();
 
-      if (error) {
-        listStatus.textContent = 'Error loading files: ' + error.message;
-        return;
+        if (!data.length) {
+          listStatus.textContent = 'No files uploaded yet.';
+          return;
+        }
+
+        listStatus.textContent = '';
+        data.forEach(item => {
+          const li = document.createElement('li');
+
+          const nameSpan = document.createElement('span');
+          nameSpan.textContent = item.file_name;
+
+          const actions = document.createElement('div');
+          actions.className = 'actions';
+
+          const downloadBtn = document.createElement('button');
+          downloadBtn.className = 'secondary';
+          downloadBtn.textContent = 'Download';
+          downloadBtn.addEventListener('click', async () => {
+            try {
+              await db.download(item.id, item.file_name);
+            } catch (err) {
+              alert('Download failed: ' + err.message);
+            }
+          });
+
+          const removeBtn = document.createElement('button');
+          removeBtn.className = 'danger';
+          removeBtn.textContent = 'Delete';
+          removeBtn.addEventListener('click', async () => {
+            removeBtn.disabled = true;
+            try {
+              await db.remove(item.id);
+              await loadFiles();
+            } catch (err) {
+              alert('Delete failed: ' + err.message);
+              removeBtn.disabled = false;
+            }
+          });
+
+          actions.appendChild(downloadBtn);
+          actions.appendChild(removeBtn);
+          li.appendChild(nameSpan);
+          li.appendChild(actions);
+          fileList.appendChild(li);
+        });
+      } catch (err) {
+        listStatus.textContent = 'Error loading files: ' + err.message;
       }
-
-      if (!data || data.length === 0) {
-        listStatus.textContent = 'No files uploaded yet.';
-        return;
-      }
-
-      listStatus.textContent = '';
-      data.forEach(item => {
-        const li = document.createElement('li');
-        li.innerHTML = `
-          <span>${item.file_name}</span>
-          <button class="secondary" onclick="downloadFile('${item.id}', '${item.file_name.replace(/'/g, "\\'")}')">Download</button>
-        `;
-        fileList.appendChild(li);
-      });
     }
-
-    window.downloadFile = async function(id, fileName) {
-      const { data, error } = await supabaseClient
-        .from('memo')
-        .select('base64_data')
-        .eq('id', id)
-        .single();
-
-      if (error || !data) {
-        alert('Download failed: ' + (error?.message || 'Not found'));
-        return;
-      }
-
-      const a = document.createElement('a');
-      a.href = data.base64_data;
-      a.download = fileName;
-      a.click();
-    };
 
     document.getElementById('unlockBtn').addEventListener('click', () => {
       const pwd = document.getElementById('secretKey').value;
@@ -177,7 +256,7 @@
     });
 
     document.getElementById('lockBtn').addEventListener('click', () => {
-      supabaseClient = null;
+      db = null;
       document.getElementById('appBox').classList.add('hidden');
       document.getElementById('unlockBox').classList.remove('hidden');
     });
@@ -197,13 +276,7 @@
       uploadStatus.textContent = 'Encoding and uploading...';
 
       try {
-        const base64Data = await fileToBase64(file);
-        const { error } = await supabaseClient
-          .from('memo')
-          .insert([{ file_name: file.name, base64_data: base64Data }]);
-
-        if (error) throw error;
-
+        await db.upload(file);
         uploadStatus.textContent = 'Uploaded: ' + file.name;
         fileInput.value = '';
         await loadFiles();
