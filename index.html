@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Supabase File Backup</title>
+  <!-- Load Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Load Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <!-- Load Supabase JS v2 -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 font-['Inter',sans-serif] flex items-center justify-center p-4">
+
+  <!-- Main Card -->
+  <main class="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-slate-200 dark:border-slate-800 p-6 space-y-6">
+
+    <!-- Header -->
+    <div>
+      <h1 class="text-xl font-semibold">Supabase File Backup</h1>
+      <p class="text-sm text-slate-500 dark:text-slate-400">Convert a file to Base64 and save it to your <code class="font-mono text-xs bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">memo</code> table.</p>
+    </div>
+
+    <!-- Upload Section -->
+    <div class="space-y-3">
+      <label for="fileInput" class="block text-sm font-medium">Choose File</label>
+      <input
+        id="fileInput"
+        type="file"
+        class="block w-full text-sm text-slate-600 dark:text-slate-300
+               file:mr-3 file:py-2.5 file:px-4 file:rounded-xl file:border-0
+               file:text-sm file:font-medium file:bg-slate-200 dark:file:bg-slate-800
+               file:text-slate-800 dark:file:text-slate-200 hover:file:bg-slate-300
+               dark:hover:file:bg-slate-700 file:cursor-pointer cursor-pointer
+               bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl p-1.5"
+      />
+
+      <button
+        id="uploadBtn"
+        type="button"
+        class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-medium transition-colors"
+      >
+        Upload to Supabase
+      </button>
+
+      <!-- Status Message -->
+      <p id="statusMsg" class="hidden text-xs font-medium"></p>
+    </div>
+
+    <!-- Divider -->
+    <hr class="border-slate-200 dark:border-slate-800" />
+
+    <!-- Saved Files List -->
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-medium">Saved Files</h2>
+        <button
+          id="refreshBtn"
+          type="button"
+          class="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-xs font-medium transition-colors"
+        >
+          Refresh
+        </button>
+      </div>
+
+      <div id="filesList" class="space-y-2 max-h-64 overflow-y-auto">
+        <p class="text-xs text-slate-400">Loading saved files...</p>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    // Supabase Configuration
+    const supaConfig = {
+      key: '1bbummy3TLd69JM9iY6tC7EsAwgS8sPKjupg/PkeCDJV9iLYLqH0q8wIH4mjyJIu+1XDhVuh9aOOIt1Fj7Qbo4Bb6gKfpkHyL9j0Cb98GjbwVD8iAcGGzrzt',
+      url: 'https://ponpikrspewbsjqmmjiw.supabase.co'
+    };
+
+    // Initialize Supabase Client
+    const supabaseClient = window.supabase.createClient(supaConfig.url, supaConfig.key);
+
+    // DOM Elements
+    const fileInput = document.getElementById('fileInput');
+    const uploadBtn = document.getElementById('uploadBtn');
+    const statusMsg = document.getElementById('statusMsg');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const filesList = document.getElementById('filesList');
+
+    // Show status message helper
+    function showStatus(text, type = 'info') {
+      statusMsg.textContent = text;
+      if (type === 'error') {
+        statusMsg.className = 'text-xs font-medium text-rose-600 dark:text-rose-400';
+      } else if (type === 'success') {
+        statusMsg.className = 'text-xs font-medium text-emerald-600 dark:text-emerald-400';
+      } else {
+        statusMsg.className = 'text-xs font-medium text-indigo-600 dark:text-indigo-400';
+      }
+    }
+
+    // Convert File to Base64 Data URL using FileReader
+    function fileToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Failed to read file.'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // Upload selected file to Supabase 'memo' table
+    uploadBtn.addEventListener('click', async () => {
+      const file = fileInput.files[0];
+      if (!file) {
+        return showStatus('Please select a file first.', 'error');
+      }
+
+      uploadBtn.disabled = true;
+      showStatus('Reading file and uploading...', 'info');
+
+      try {
+        const base64Data = await fileToBase64(file);
+
+        const { error } = await supabaseClient
+          .from('memo')
+          .insert([{ file_name: file.name, base64_data: base64Data }]);
+
+        if (error) {
+          throw error;
+        }
+
+        showStatus(`Uploaded "${file.name}" successfully!`, 'success');
+        fileInput.value = '';
+        await loadSavedFiles();
+      } catch (err) {
+        showStatus(`Upload failed: ${err.message || 'Check your Supabase key, table name, or RLS policy.'}`, 'error');
+      } finally {
+        uploadBtn.disabled = false;
+      }
+    });
+
+    // Fetch existing file metadata from 'memo' table
+    async function loadSavedFiles() {
+      filesList.innerHTML = '<p class="text-xs text-slate-400">Loading saved files...</p>';
+
+      try {
+        const { data, error } = await supabaseClient
+          .from('memo')
+          .select('id, file_name, created_at')
+          .order('created_at', { ascending: false });
+
+        if (error) {
+          throw error;
+        }
+
+        if (!data || data.length === 0) {
+          filesList.innerHTML = '<p class="text-xs text-slate-400">No files saved yet.</p>';
+          return;
+        }
+
+        filesList.innerHTML = '';
+        data.forEach((row) => {
+          const item = document.createElement('div');
+          item.className = 'flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800';
+
+          const info = document.createElement('div');
+          info.className = 'min-w-0 flex-1';
+
+          const nameEl = document.createElement('p');
+          nameEl.className = 'text-sm font-medium truncate';
+          nameEl.textContent = row.file_name;
+
+          const dateEl = document.createElement('p');
+          dateEl.className = 'text-xs text-slate-400';
+          dateEl.textContent = row.created_at ? new Date(row.created_at).toLocaleString() : '';
+
+          info.appendChild(nameEl);
+          info.appendChild(dateEl);
+
+          const downloadBtn = document.createElement('button');
+          downloadBtn.type = 'button';
+          downloadBtn.className = 'px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-xs font-medium shrink-0 transition-colors';
+          downloadBtn.textContent = 'Download';
+          downloadBtn.addEventListener('click', () => downloadFile(row.id, row.file_name, downloadBtn));
+
+          item.appendChild(info);
+          item.appendChild(downloadBtn);
+          filesList.appendChild(item);
+        });
+      } catch (err) {
+        filesList.innerHTML = `<p class="text-xs text-rose-500">Could not load files: ${err.message}</p>`;
+      }
+    }
+
+    // Fetch base64_data for a single file and trigger browser download
+    async function downloadFile(id, fileName, btn) {
+      const originalText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Fetching...';
+
+      try {
+        const { data, error } = await supabaseClient
+          .from('memo')
+          .select('base64_data')
+          .eq('id', id)
+          .single();
+
+        if (error) {
+          throw error;
+        }
+
+        // Support both Data URLs ("data:...;base64,...") and raw Base64 strings
+        const href = data.base64_data.startsWith('data:')
+          ? data.base64_data
+          : `data:application/octet-stream;base64,${data.base64_data}`;
+
+        const link = document.createElement('a');
+        link.href = href;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      } catch (err) {
+        showStatus(`Download failed: ${err.message}`, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = originalText;
+      }
+    }
+
+    refreshBtn.addEventListener('click', loadSavedFiles);
+
+    // Load saved files on startup
+    window.addEventListener('DOMContentLoaded', loadSavedFiles);
+  </script>
+</body>
+</html>
