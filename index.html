@@ -56,7 +56,7 @@
     <div class="box">
       <strong>GitHub ZIP Backup</strong>
       <div class="row">
-        <input type="text" id="ghInput" placeholder="https://github.com/user/repo/archive/refs/heads/main.zip" />
+        <input type="text" id="ghInput" value="oangia/oangia.github.io" />
         <button id="ghBtn">Backup</button>
       </div>
       <div id="ghStatus" class="status"></div>
@@ -478,7 +478,7 @@
     });
 
     document.getElementById('ghBtn').addEventListener('click', async () => {
-      const url = document.getElementById('ghInput').value.trim();
+      const url = "https://github.com/" + document.getElementById('ghInput').value.trim() + "/archive/refs/heads/main.zip";
       const status = document.getElementById('ghStatus');
       const btn = document.getElementById('ghBtn');
       if (!url) return;
