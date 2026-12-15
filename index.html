@@ -78,7 +78,7 @@
 
     const STORAGE_KEY = 'aes_secret_key';
     const CHUNK_SIZE = 2 * 1024 * 1024;
-    const DOWNLOAD_BATCH_SIZE = 6;
+    const DOWNLOAD_BATCH_SIZE = 2;
     const REMOVE_BATCH_SIZE = 2;
     let db = null;
 
@@ -156,6 +156,21 @@
         const mimeType = mimeMatch ? mimeMatch[1] : fallbackType;
         const bytes = SupabaseDatabase._rawBase64ToUint8Array(base64Part);
         return new Blob([bytes], { type: mimeType });
+      }
+
+      static async _withRetry(fn, retries = 3, delayMs = 300) {
+        let lastErr;
+        for (let attempt = 1; attempt <= retries; attempt++) {
+          try {
+            return await fn();
+          } catch (err) {
+            lastErr = err;
+            if (attempt < retries) {
+              await new Promise(resolve => setTimeout(resolve, delayMs * attempt));
+            }
+          }
+        }
+        throw lastErr;
       }
 
       async list() {
@@ -236,13 +251,16 @@
       }
 
       async download(id, fallbackName = 'download', onProgress = null) {
-        const { data: target, error: targetError } = await this.client
-          .from(this.table)
-          .select('id, file_name, base64_data, upload_id, total_chunks, mime_type')
-          .eq('id', id)
-          .single();
+        const { data: target, error: targetError } = await SupabaseDatabase._withRetry(async () => {
+          const res = await this.client
+            .from(this.table)
+            .select('id, file_name, base64_data, upload_id, total_chunks, mime_type')
+            .eq('id', id)
+            .single();
+          if (res.error) throw res.error;
+          return res;
+        });
 
-        if (targetError) throw targetError;
         const fileName = target.file_name || fallbackName;
 
         let blob;
@@ -254,14 +272,17 @@
 
           while (true) {
             const rangeEnd = offset + this.batchSize - 1;
-            const { data: batch, error: batchError } = await this.client
-              .from(this.table)
-              .select('chunk_index, base64_data, total_chunks, mime_type')
-              .eq('upload_id', target.upload_id)
-              .order('chunk_index', { ascending: true })
-              .range(offset, rangeEnd);
+            const batch = await SupabaseDatabase._withRetry(async () => {
+              const { data, error } = await this.client
+                .from(this.table)
+                .select('chunk_index, base64_data, total_chunks, mime_type')
+                .eq('upload_id', target.upload_id)
+                .order('chunk_index', { ascending: true })
+                .range(offset, rangeEnd);
+              if (error) throw error;
+              return data;
+            });
 
-            if (batchError) throw batchError;
             if (!batch || !batch.length) break;
 
             if (!expectedTotal && batch[0].total_chunks) {
@@ -307,13 +328,16 @@
 
         while (true) {
           const rangeEnd = offset + this.removeBatchSize - 1;
-          const { data: batch, error: fetchBatchError } = await this.client
-            .from(this.table)
-            .select('id')
-            .eq('upload_id', uploadId)
-            .range(offset, rangeEnd);
+          const batch = await SupabaseDatabase._withRetry(async () => {
+            const { data, error } = await this.client
+              .from(this.table)
+              .select('id')
+              .eq('upload_id', uploadId)
+              .range(offset, rangeEnd);
+            if (error) throw error;
+            return data;
+          });
 
-          if (fetchBatchError) throw fetchBatchError;
           if (!batch || !batch.length) break;
 
           for (const row of batch) {
@@ -327,14 +351,15 @@
         let deletedCount = 0;
         for (let i = 0; i < allIds.length; i += this.removeBatchSize) {
           const idChunk = allIds.slice(i, i + this.removeBatchSize);
-          const { error } = await this.client
-            .from(this.table)
-            .delete()
-            .in('id', idChunk);
+          await SupabaseDatabase._withRetry(async () => {
+            const { error } = await this.client
+              .from(this.table)
+              .delete()
+              .in('id', idChunk);
+            if (error) throw error;
+          });
 
-          if (error) throw error;
           deletedCount += idChunk.length;
-
           if (onProgress) {
             onProgress(deletedCount, allIds.length);
           }
@@ -357,12 +382,14 @@
         }
 
         if (onProgress) onProgress(1, 1);
-        const { error } = await this.client
-          .from(this.table)
-          .delete()
-          .eq('id', id);
+        await SupabaseDatabase._withRetry(async () => {
+          const { error } = await this.client
+            .from(this.table)
+            .delete()
+            .eq('id', id);
+          if (error) throw error;
+        });
 
-        if (error) throw error;
         return 1;
       }
     }
