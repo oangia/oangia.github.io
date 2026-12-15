@@ -79,14 +79,22 @@
     const STORAGE_KEY = 'aes_secret_key';
     const CHUNK_SIZE = 2 * 1024 * 1024;
     const DOWNLOAD_BATCH_SIZE = 6;
+    const REMOVE_BATCH_SIZE = 2;
     let db = null;
 
     class SupabaseDatabase {
-      constructor(client, table = 'memo', chunkSize = CHUNK_SIZE, batchSize = DOWNLOAD_BATCH_SIZE) {
+      constructor(
+        client,
+        table = 'memo',
+        chunkSize = CHUNK_SIZE,
+        batchSize = DOWNLOAD_BATCH_SIZE,
+        removeBatchSize = REMOVE_BATCH_SIZE
+      ) {
         this.client = client;
         this.table = table;
         this.chunkSize = chunkSize;
         this.batchSize = batchSize;
+        this.removeBatchSize = removeBatchSize;
       }
 
       static async decryptKey(encryptedBase64, password) {
@@ -217,7 +225,7 @@
             .single();
 
           if (error) {
-            await this.client.from(this.table).delete().eq('upload_id', uploadId);
+            await this.removeByUploadId(uploadId);
             throw error;
           }
 
@@ -227,7 +235,6 @@
         return firstRow;
       }
 
-      // Kept intact as requested
       async download(id, fallbackName = 'download', onProgress = null) {
         const { data: target, error: targetError } = await this.client
           .from(this.table)
@@ -294,7 +301,49 @@
         return target;
       }
 
-      async remove(id) {
+      async removeByUploadId(uploadId, onProgress = null) {
+        const allIds = [];
+        let offset = 0;
+
+        while (true) {
+          const rangeEnd = offset + this.removeBatchSize - 1;
+          const { data: batch, error: fetchBatchError } = await this.client
+            .from(this.table)
+            .select('id')
+            .eq('upload_id', uploadId)
+            .range(offset, rangeEnd);
+
+          if (fetchBatchError) throw fetchBatchError;
+          if (!batch || !batch.length) break;
+
+          for (const row of batch) {
+            allIds.push(row.id);
+          }
+
+          if (batch.length < this.removeBatchSize) break;
+          offset += batch.length;
+        }
+
+        let deletedCount = 0;
+        for (let i = 0; i < allIds.length; i += this.removeBatchSize) {
+          const idChunk = allIds.slice(i, i + this.removeBatchSize);
+          const { error } = await this.client
+            .from(this.table)
+            .delete()
+            .in('id', idChunk);
+
+          if (error) throw error;
+          deletedCount += idChunk.length;
+
+          if (onProgress) {
+            onProgress(deletedCount, allIds.length);
+          }
+        }
+
+        return deletedCount;
+      }
+
+      async remove(id, onProgress = null) {
         const { data: target, error: fetchError } = await this.client
           .from(this.table)
           .select('id, upload_id')
@@ -304,25 +353,17 @@
         if (fetchError) throw fetchError;
 
         if (target.upload_id) {
-          const { data, error } = await this.client
-            .from(this.table)
-            .delete()
-            .eq('upload_id', target.upload_id)
-            .select('id');
-
-          if (error) throw error;
-          return data;
+          return this.removeByUploadId(target.upload_id, onProgress);
         }
 
-        const { data, error } = await this.client
+        if (onProgress) onProgress(1, 1);
+        const { error } = await this.client
           .from(this.table)
           .delete()
-          .eq('id', id)
-          .select('id')
-          .single();
+          .eq('id', id);
 
         if (error) throw error;
-        return data;
+        return 1;
       }
     }
 
@@ -413,6 +454,7 @@
           downloadBtn.textContent = 'Download';
           downloadBtn.addEventListener('click', async () => {
             downloadBtn.disabled = true;
+            removeBtn.disabled = true;
             const prevStatus = listStatus.textContent;
             try {
               await db.download(item.id, item.file_name, (current, total) => {
@@ -424,6 +466,7 @@
               alert('Download failed: ' + err.message);
             } finally {
               downloadBtn.disabled = false;
+              removeBtn.disabled = false;
             }
           });
 
@@ -431,12 +474,19 @@
           removeBtn.className = 'danger';
           removeBtn.textContent = 'Delete';
           removeBtn.addEventListener('click', async () => {
+            downloadBtn.disabled = true;
             removeBtn.disabled = true;
+            const prevStatus = listStatus.textContent;
             try {
-              await db.remove(item.id);
+              await db.remove(item.id, (deleted, total) => {
+                listStatus.textContent = `Deleting ${item.file_name}: ${deleted} of ${total} chunks...`;
+              });
+              listStatus.textContent = prevStatus;
               await loadFiles();
             } catch (err) {
+              listStatus.textContent = prevStatus;
               alert('Delete failed: ' + err.message);
+              downloadBtn.disabled = false;
               removeBtn.disabled = false;
             }
           });
