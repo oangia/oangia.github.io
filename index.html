@@ -26,6 +26,7 @@
 <body>
   <h2>Memo File Backup</h2>
 
+  <!-- Step 1: Unlock Encrypted Supabase Key -->
   <div id="unlockBox" class="box">
     <label for="secretKey"><strong>Enter Secret Key to Unlock Supabase</strong></label>
     <div class="row">
@@ -40,6 +41,7 @@
     <div id="unlockStatus" class="status"></div>
   </div>
 
+  <!-- Step 2: Upload, GitHub Backup & List Files -->
   <div id="appBox" class="hidden">
     <div class="box">
       <div style="display: flex; justify-content: space-between; align-items: center;">
@@ -76,8 +78,8 @@
     };
 
     const STORAGE_KEY = 'aes_secret_key';
-    const CHUNK_SIZE = 2 * 1024 * 1024;
-    const DOWNLOAD_BATCH_SIZE = 6;
+    const CHUNK_SIZE = 2 * 1024 * 1024; // 2 MB raw bytes per chunk
+    const DOWNLOAD_BATCH_SIZE = 6; // Fetch 6 chunks per request to avoid timeouts
     let db = null;
 
     class SupabaseDatabase {
@@ -88,6 +90,7 @@
         this.batchSize = batchSize;
       }
 
+      // AES-GCM + PBKDF2 Decryption (matches the encryptor app)
       static async decryptKey(encryptedBase64, password) {
         const raw = Uint8Array.from(atob(encryptedBase64), c => c.charCodeAt(0));
         const salt = raw.slice(0, 16);
@@ -462,21 +465,31 @@
       }
     });
 
-    document.getElementById('ghBtn').onclick = async () => {
+    document.getElementById('ghBtn').addEventListener('click', async () => {
       const repo = document.getElementById('ghRepo').value.trim();
-      const status = document.getElementById('ghStatus');
-      if (!repo) return;
-      status.textContent = 'Backing up...';
+      const statusEl = document.getElementById('ghStatus');
+      const btn = document.getElementById('ghBtn');
+
+      if (!db || !repo) return;
+
+      btn.disabled = true;
+      statusEl.textContent = 'Backing up...';
+
       try {
         const res = await fetch(`https://github.com/${repo}/archive/refs/heads/main.zip`);
-        await db.upload(new File([await res.blob()], `${repo.split('/').pop()}.zip`));
-        status.textContent = 'Done';
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const name = `${repo.split('/').pop()}.zip`;
+        await db.upload(new File([await res.blob()], name, { type: 'application/zip' }));
+        statusEl.textContent = `Uploaded: ${name}`;
         await loadFiles();
       } catch (err) {
-        status.textContent = err.message;
+        statusEl.textContent = 'Backup failed: ' + err.message;
+      } finally {
+        btn.disabled = false;
       }
-    };
+    });
 
+    // Auto-unlock if passphrase is already saved in localStorage
     window.addEventListener('DOMContentLoaded', () => {
       const savedKey = localStorage.getItem(STORAGE_KEY);
       if (savedKey) {
