@@ -54,9 +54,9 @@
     </div>
 
     <div class="box">
-      <strong>GitHub ZIP Backup</strong>
+      <strong>GitHub Repo Backup</strong>
       <div class="row">
-        <input type="text" id="ghInput" value="oangia/oangia.github.io" />
+        <input type="text" id="ghRepo" placeholder="user/repo" />
         <button id="ghBtn">Backup</button>
       </div>
       <div id="ghStatus" class="status"></div>
@@ -324,21 +324,6 @@
       }
     }
 
-    class GitHubBackup {
-      constructor(db) {
-        this.db = db;
-      }
-
-      async backup(url) {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const blob = await res.blob();
-        const name = url.split('/').pop().split('?')[0] || 'backup.zip';
-        const file = new File([blob], name, { type: 'application/zip' });
-        return this.db.upload(file);
-      }
-    }
-
     async function connectSupabase(password) {
       const unlockStatus = document.getElementById('unlockStatus');
       unlockStatus.textContent = 'Decrypting key...';
@@ -477,24 +462,20 @@
       }
     });
 
-    document.getElementById('ghBtn').addEventListener('click', async () => {
-      const url = "https://github.com/" + document.getElementById('ghInput').value.trim() + "/archive/refs/heads/main.zip";
+    document.getElementById('ghBtn').onclick = async () => {
+      const repo = document.getElementById('ghRepo').value.trim();
       const status = document.getElementById('ghStatus');
-      const btn = document.getElementById('ghBtn');
-      if (!url) return;
-
-      btn.disabled = true;
-      status.textContent = 'Downloading...';
+      if (!repo) return;
+      status.textContent = 'Backing up...';
       try {
-        const saved = await new GitHubBackup(db).backup(url);
-        status.textContent = 'Uploaded: ' + saved.file_name;
+        const res = await fetch(`https://github.com/${repo}/archive/refs/heads/main.zip`);
+        await db.upload(new File([await res.blob()], `${repo.split('/').pop()}.zip`));
+        status.textContent = 'Done';
         await loadFiles();
       } catch (err) {
-        status.textContent = 'Failed: ' + err.message;
-      } finally {
-        btn.disabled = false;
+        status.textContent = err.message;
       }
-    });
+    };
 
     window.addEventListener('DOMContentLoaded', () => {
       const savedKey = localStorage.getItem(STORAGE_KEY);
