@@ -27,7 +27,6 @@
 <body>
   <h2>Memo File Backup</h2>
 
-  <!-- Step 1: Unlock Encrypted Supabase Key -->
   <div id="unlockBox" class="box">
     <label for="secretKey"><strong>Enter Secret Key to Unlock Supabase</strong></label>
     <div class="row">
@@ -42,7 +41,6 @@
     <div id="unlockStatus" class="status"></div>
   </div>
 
-  <!-- Step 2: Upload, GitHub Backup & List Files -->
   <div id="appBox" class="hidden">
     <div class="box">
       <div style="display: flex; justify-content: space-between; align-items: center;">
@@ -57,16 +55,12 @@
     </div>
 
     <div class="box">
-      <strong>Backup from GitHub Repository</strong>
+      <strong>GitHub Repo Backup</strong>
       <div class="row">
-        <input type="text" id="githubRepoInput" placeholder="https://github.com/owner/repo or owner/repo" />
-        <button id="githubBackupBtn">Backup Repo ZIP</button>
+        <input type="text" id="ghRepo" placeholder="user/repo" />
+        <button id="ghBtn">Backup</button>
       </div>
-      <div class="row">
-        <input type="text" id="githubBranchInput" placeholder="Branch (optional, defaults to repo default)" />
-        <input type="password" id="githubTokenInput" placeholder="GitHub Token (optional, for private repos)" />
-      </div>
-      <div id="githubStatus" class="status"></div>
+      <div id="ghStatus" class="status"></div>
     </div>
 
     <div class="box">
@@ -83,8 +77,8 @@
     };
 
     const STORAGE_KEY = 'aes_secret_key';
-    const CHUNK_SIZE = 2 * 1024 * 1024; // 2 MB raw bytes per chunk
-    const DOWNLOAD_BATCH_SIZE = 6; // Fetch 6 chunks per request to avoid timeouts
+    const CHUNK_SIZE = 2 * 1024 * 1024;
+    const DOWNLOAD_BATCH_SIZE = 6;
     let db = null;
 
     class SupabaseDatabase {
@@ -95,7 +89,6 @@
         this.batchSize = batchSize;
       }
 
-      // AES-GCM + PBKDF2 Decryption (matches the encryptor app)
       static async decryptKey(encryptedBase64, password) {
         const raw = Uint8Array.from(atob(encryptedBase64), c => c.charCodeAt(0));
         const salt = raw.slice(0, 16);
@@ -234,6 +227,7 @@
         return firstRow;
       }
 
+      // Kept intact as requested
       async download(id, fallbackName = 'download', onProgress = null) {
         const { data: target, error: targetError } = await this.client
           .from(this.table)
@@ -332,118 +326,33 @@
       }
     }
 
-    class GitHubBackup {
-      constructor(supabaseDb, concurrency = 6) {
-        this.db = supabaseDb;
-        this.concurrency = concurrency;
+    async function fetchRepoZip(repoInput, onStatus) {
+      const clean = repoInput.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/, '').replace(/\/+$/, '');
+      const [owner, repo] = clean.split('/');
+      if (!owner || !repo) throw new Error('Use user/repo format.');
+
+      onStatus('Fetching repo info...');
+      const repoRes = await fetch(`https://api.github.com/repos/${owner}/${repo}`);
+      if (!repoRes.ok) throw new Error(`Repo error (${repoRes.status})`);
+      const branch = (await repoRes.json()).default_branch || 'main';
+
+      onStatus('Fetching file tree...');
+      const treeRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+      if (!treeRes.ok) throw new Error(`Tree error (${treeRes.status})`);
+      const blobs = ((await treeRes.json()).tree || []).filter(i => i.type === 'blob');
+
+      const zip = new JSZip();
+      let done = 0;
+      for (const item of blobs) {
+        const blobJson = await (await fetch(item.url)).json();
+        zip.file(`${repo}/${item.path}`, (blobJson.content || '').replace(/\s/g, ''), { base64: true });
+        done++;
+        onStatus(`Downloading ${done}/${blobs.length}...`);
       }
 
-      static parseRepo(input) {
-        const trimmed = (input || '').trim().replace(/\.git$/, '').replace(/\/+$/, '');
-        if (!trimmed) throw new Error('Please enter a GitHub repository URL or owner/repo.');
-
-        const urlMatch = trimmed.match(/github\.com\/([^/]+)\/([^/]+)/i);
-        if (urlMatch) {
-          return { owner: urlMatch[1], repo: urlMatch[2] };
-        }
-
-        const shortMatch = trimmed.match(/^([^/\s]+)\/([^/\s]+)$/);
-        if (shortMatch) {
-          return { owner: shortMatch[1], repo: shortMatch[2] };
-        }
-
-        throw new Error('Invalid format. Use "owner/repo" or "https://github.com/owner/repo".');
-      }
-
-      _headers(token) {
-        const headers = { Accept: 'application/vnd.github+json' };
-        if (token) headers.Authorization = `Bearer ${token.trim()}`;
-        return headers;
-      }
-
-      async fetchZipFile(repoInput, options = {}) {
-        const { branch = '', token = '', onStatus = () => {} } = options;
-        if (!window.JSZip) throw new Error('JSZip failed to load.');
-
-        const { owner, repo } = GitHubBackup.parseRepo(repoInput);
-        const headers = this._headers(token);
-
-        let targetBranch = branch.trim();
-        if (!targetBranch) {
-          onStatus(`Fetching metadata for ${owner}/${repo}...`);
-          const repoRes = await fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers });
-          if (!repoRes.ok) {
-            throw new Error(`GitHub API error (${repoRes.status}): Repository not found or private.`);
-          }
-          const repoData = await repoRes.json();
-          targetBranch = repoData.default_branch || 'main';
-        }
-
-        onStatus(`Fetching file tree (${targetBranch})...`);
-        const treeRes = await fetch(
-          `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(targetBranch)}?recursive=1`,
-          { headers }
-        );
-        if (!treeRes.ok) {
-          throw new Error(`Failed to read repository tree (${treeRes.status}).`);
-        }
-
-        const treeData = await treeRes.json();
-        const blobs = (treeData.tree || []).filter(item => item.type === 'blob');
-        if (!blobs.length) {
-          throw new Error('Repository appears to be empty.');
-        }
-
-        const zip = new JSZip();
-        const rootFolder = `${repo}-${targetBranch.replace(/\//g, '_')}`;
-        let completed = 0;
-
-        const queue = [...blobs];
-        const workers = Array.from({ length: Math.min(this.concurrency, queue.length) }, async () => {
-          while (queue.length) {
-            const item = queue.shift();
-            const blobRes = await fetch(item.url, { headers });
-            if (!blobRes.ok) {
-              throw new Error(`Failed downloading "${item.path}" (${blobRes.status}).`);
-            }
-            const blobJson = await blobRes.json();
-            const cleanBase64 = (blobJson.content || '').replace(/\s/g, '');
-            zip.file(`${rootFolder}/${item.path}`, cleanBase64, { base64: true });
-
-            completed++;
-            onStatus(`Downloading files from GitHub: ${completed} / ${blobs.length}...`);
-          }
-        });
-
-        await Promise.all(workers);
-
-        onStatus('Compressing into ZIP archive...');
-        const zipBlob = await zip.generateAsync({
-          type: 'blob',
-          compression: 'DEFLATE',
-          compressionOptions: { level: 6 }
-        });
-
-        const timestamp = new Date().toISOString().slice(0, 10);
-        const zipFileName = `${owner}-${repo}-${targetBranch.replace(/\//g, '_')}-${timestamp}.zip`;
-        return new File([zipBlob], zipFileName, { type: 'application/zip' });
-      }
-
-      async backupToSupabase(repoInput, options = {}) {
-        const { onStatus = () => {} } = options;
-        const zipFile = await this.fetchZipFile(repoInput, options);
-
-        const sizeMb = (zipFile.size / (1024 * 1024)).toFixed(2);
-        const result = await this.db.upload(zipFile, zipFile.name, (current, total) => {
-          onStatus(
-            total > 1
-              ? `Uploading ${zipFile.name} (${sizeMb} MB): chunk ${current} of ${total}...`
-              : `Uploading ${zipFile.name} (${sizeMb} MB)...`
-          );
-        });
-
-        return { file: zipFile, record: result };
-      }
+      onStatus('Zipping...');
+      const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+      return new File([blob], `${repo}-${branch}.zip`, { type: 'application/zip' });
     }
 
     async function connectSupabase(password) {
@@ -584,38 +493,27 @@
       }
     });
 
-    document.getElementById('githubBackupBtn').addEventListener('click', async () => {
-      const repoInput = document.getElementById('githubRepoInput').value;
-      const branch = document.getElementById('githubBranchInput').value;
-      const token = document.getElementById('githubTokenInput').value;
-      const statusEl = document.getElementById('githubStatus');
-      const btn = document.getElementById('githubBackupBtn');
-
-      if (!db) {
-        statusEl.textContent = 'Please unlock Supabase first.';
-        return;
-      }
+    document.getElementById('ghBtn').addEventListener('click', async () => {
+      const repo = document.getElementById('ghRepo').value;
+      const status = document.getElementById('ghStatus');
+      const btn = document.getElementById('ghBtn');
+      if (!db || !repo.trim()) return;
 
       btn.disabled = true;
-      statusEl.textContent = 'Starting GitHub backup...';
-
       try {
-        const ghBackup = new GitHubBackup(db);
-        const { file } = await ghBackup.backupToSupabase(repoInput, {
-          branch,
-          token,
-          onStatus: msg => { statusEl.textContent = msg; }
+        const zipFile = await fetchRepoZip(repo, msg => { status.textContent = msg; });
+        await db.upload(zipFile, zipFile.name, (c, t) => {
+          status.textContent = t > 1 ? `Uploading chunk ${c}/${t}...` : 'Uploading...';
         });
-        statusEl.textContent = `Backed up & uploaded: ${file.name}`;
+        status.textContent = `Uploaded: ${zipFile.name}`;
         await loadFiles();
       } catch (err) {
-        statusEl.textContent = 'Backup failed: ' + err.message;
+        status.textContent = 'Failed: ' + err.message;
       } finally {
         btn.disabled = false;
       }
     });
 
-    // Auto-unlock if passphrase is already saved in localStorage
     window.addEventListener('DOMContentLoaded', () => {
       const savedKey = localStorage.getItem(STORAGE_KEY);
       if (savedKey) {
