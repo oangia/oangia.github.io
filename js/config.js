@@ -302,7 +302,7 @@ class Config {
     });
   }
 
-  static getKey() {
+  getKey() {
     return localStorage.getItem(this.storageKey);
   }
 }
