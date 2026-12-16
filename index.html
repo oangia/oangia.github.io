@@ -9,6 +9,7 @@
   <script src="/js/utils.js"></script>
   <script src="/js/crypto.js"></script>
   <script src="/js/github.js"></script>
+  <script src="/js/config/js"></script>
   <style>
     body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; color: #111; }
     h2 { margin-bottom: 12px; }
@@ -72,7 +73,15 @@
       <ul id="fileList"></ul>
     </div>
   </div>
-
+  <button id="openEncryptorBtn" type="button">Text Encryptor</button>
+  
+  <script>
+    const config = new Config();
+    document.getElementById('openEncryptorBtn').addEventListener('click', () => {
+      config.open();
+      console.log(config.getKey());
+    });
+  </script>
   <script>
     const supaConfig = {
       key: '1bbummy3TLd69JM9iY6tC7EsAwgS8sPKjupg/PkeCDJV9iLYLqH0q8wIH4mjyJIu+1XDhVuh9aOOIt1Fj7Qbo4Bb6gKfpkHyL9j0Cb98GjbwVD8iAcGGzrzt',
