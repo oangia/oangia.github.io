@@ -1,7 +1,7 @@
 class Config {
   constructor(options = {}) {
     this.storageKey = options.storageKey || 'aes_saved_secret_key';
-    this.cryptoClass = options.cryptoClass || window.Crypto;
+    this.cryptoClass =  Crypto;
     this.title = options.title || 'AES Text Encryptor';
     this.subtitle = options.subtitle || 'Encrypt and decrypt text locally with AES-256-GCM.';
 
