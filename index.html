@@ -11,78 +11,108 @@
   <script src="/js/crypto.js"></script>
   <script src="/js/github.js"></script>
   <script src="/js/config.js"></script>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; color: #111; }
-    h2 { margin-bottom: 12px; }
-    .box { border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 20px; }
-    .row { display: flex; gap: 8px; margin-top: 8px; }
-    .actions { display: flex; gap: 6px; flex-shrink: 0; }
-    input[type="password"], input[type="text"], input[type="file"] { flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 6px; }
-    button { padding: 8px 14px; border: none; border-radius: 6px; background: #111; color: #fff; cursor: pointer; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    button.secondary { background: #eee; color: #111; }
-    button.danger { background: #b91c1c; color: #fff; }
-    .status { font-size: 0.9rem; margin-top: 8px; color: #555; }
-    .meta { font-size: 0.8rem; color: #666; }
-    ul { list-style: none; padding: 0; margin: 0; }
-    li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #eee; }
-    .hidden { display: none; }
-  </style>
 </head>
-<body>
-  <h2>Memo File Backup</h2>
-
-  <div id="unlockBox" class="box">
-    <label for="secretKey"><strong>Enter Secret Key to Unlock Supabase</strong></label>
-    <div class="row">
-      <input type="password" id="secretKey" placeholder="Your AES passphrase" />
-      <button id="unlockBtn">Unlock & Connect</button>
+<body class="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased">
+  <main class="max-w-xl mx-auto px-4 py-10 space-y-5">
+    <div class="flex items-center justify-between gap-3">
+      <h2 class="text-2xl font-semibold tracking-tight">Memo File Backup</h2>
+      <button
+        id="openEncryptorBtn"
+        type="button"
+        class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors cursor-pointer"
+      >
+        Text Encryptor
+      </button>
     </div>
-    <div style="margin-top: 8px;">
-      <label style="font-size: 0.85rem;">
-        <input type="checkbox" id="rememberKey" checked /> Save key to localStorage
-      </label>
-    </div>
-    <div id="unlockStatus" class="status"></div>
-  </div>
 
-  <div id="appBox" class="hidden">
-    <div class="box">
-      <div style="display: flex; justify-content: space-between; align-items: center;">
-        <strong>Upload File to <code>memo</code></strong>
-        <button id="lockBtn" class="secondary" style="font-size: 0.8rem; padding: 4px 8px;">Lock / Change Key</button>
+    <div id="unlockBox" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
+      <label for="secretKey" class="block text-sm font-semibold">Enter Secret Key to Unlock Supabase</label>
+      <div class="flex flex-col sm:flex-row gap-2">
+        <input
+          type="password"
+          id="secretKey"
+          placeholder="Your AES passphrase"
+          class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        />
+        <button
+          id="unlockBtn"
+          type="button"
+          class="px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-indigo-600 hover:bg-slate-800 dark:hover:bg-indigo-700 text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+        >
+          Unlock &amp; Connect
+        </button>
       </div>
-      <div class="row">
-        <input type="file" id="fileInput" />
-        <button id="uploadBtn">Upload</button>
+      <div>
+        <label class="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
+          <input
+            type="checkbox"
+            id="rememberKey"
+            checked
+            class="rounded border-slate-300 dark:border-slate-700 text-indigo-600 focus:ring-indigo-500"
+          />
+          Save key to localStorage
+        </label>
       </div>
-      <div id="uploadStatus" class="status"></div>
+      <div id="unlockStatus" class="text-sm text-slate-500 dark:text-slate-400 min-h-[1.25rem]"></div>
     </div>
 
-    <div class="box">
-      <strong>GitHub Repo Backup</strong>
-      <div class="row">
-        <input type="text" id="ghRepo" placeholder="user/repo" />
-        <button id="ghBtn">Backup</button>
+    <div id="appBox" class="hidden space-y-5">
+      <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <strong class="text-sm font-semibold">Upload File to <code class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-xs">memo</code></strong>
+          <button
+            id="lockBtn"
+            type="button"
+            class="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-medium transition-colors cursor-pointer"
+          >
+            Lock / Change Key
+          </button>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input
+            type="file"
+            id="fileInput"
+            class="flex-1 text-sm text-slate-600 dark:text-slate-300 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-medium file:bg-slate-100 dark:file:bg-slate-800 file:text-slate-800 dark:file:text-slate-200 hover:file:bg-slate-200 dark:hover:file:bg-slate-700 cursor-pointer"
+          />
+          <button
+            id="uploadBtn"
+            type="button"
+            class="px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-indigo-600 hover:bg-slate-800 dark:hover:bg-indigo-700 text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            Upload
+          </button>
+        </div>
+        <div id="uploadStatus" class="text-sm text-slate-500 dark:text-slate-400 min-h-[1.25rem]"></div>
       </div>
-      <div id="ghStatus" class="status"></div>
-    </div>
 
-    <div class="box">
-      <strong>Saved Files</strong>
-      <div id="listStatus" class="status">Loading...</div>
-      <ul id="fileList"></ul>
+      <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
+        <strong class="block text-sm font-semibold">GitHub Repo Backup</strong>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            id="ghRepo"
+            placeholder="user/repo"
+            class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+          <button
+            id="ghBtn"
+            type="button"
+            class="px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-indigo-600 hover:bg-slate-800 dark:hover:bg-indigo-700 text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            Backup
+          </button>
+        </div>
+        <div id="ghStatus" class="text-sm text-slate-500 dark:text-slate-400 min-h-[1.25rem]"></div>
+      </div>
+
+      <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
+        <strong class="block text-sm font-semibold">Saved Files</strong>
+        <div id="listStatus" class="text-sm text-slate-500 dark:text-slate-400">Loading...</div>
+        <ul id="fileList" class="divide-y divide-slate-200 dark:divide-slate-800"></ul>
+      </div>
     </div>
-  </div>
-  <button id="openEncryptorBtn" type="button">Text Encryptor</button>
-  
-  <script>
-    const config = new Config();
-    document.getElementById('openEncryptorBtn').addEventListener('click', () => {
-      config.open();
-      console.log(config.getKey());
-    });
-  </script>
+  </main>
+
   <script>
     const supaConfig = {
       key: '1bbummy3TLd69JM9iY6tC7EsAwgS8sPKjupg/PkeCDJV9iLYLqH0q8wIH4mjyJIu+1XDhVuh9aOOIt1Fj7Qbo4Bb6gKfpkHyL9j0Cb98GjbwVD8iAcGGzrzt',
@@ -93,7 +123,13 @@
     const CHUNK_SIZE = 2 * 1024 * 1024;
     const DOWNLOAD_BATCH_SIZE = 2;
     const REMOVE_BATCH_SIZE = 2;
+
+    const config = new Config({ storageKey: STORAGE_KEY });
     let db = null;
+
+    document.getElementById('openEncryptorBtn').addEventListener('click', () => {
+      config.open();
+    });
 
     class SupabaseDatabase {
       constructor(
@@ -110,9 +146,10 @@
         this.removeBatchSize = removeBatchSize;
       }
 
-      static async fromEncryptedConfig(config, password, table = 'memo') {
-        const realAnonKey = await Crypto.decrypt(config.key, password);
-        const client = window.supabase.createClient(config.url, realAnonKey);
+      static async fromEncryptedConfig(cfg, password, table = 'memo') {
+        const aesKey = password || config.getKey();
+        const realAnonKey = await Crypto.decrypt(cfg.key, aesKey);
+        const client = window.supabase.createClient(cfg.url, realAnonKey);
         return new SupabaseDatabase(client, table);
       }
 
@@ -387,13 +424,19 @@
 
     async function connectSupabase(password) {
       const unlockStatus = document.getElementById('unlockStatus');
+      const aesKey = password || config.getKey();
+      if (!aesKey) {
+        unlockStatus.textContent = 'Enter a secret key or set one in Config.';
+        return;
+      }
+
       unlockStatus.textContent = 'Decrypting key...';
 
       try {
-        db = await SupabaseDatabase.fromEncryptedConfig(supaConfig, password, 'memo');
+        db = await SupabaseDatabase.fromEncryptedConfig(supaConfig, aesKey, 'memo');
 
         if (document.getElementById('rememberKey').checked) {
-          localStorage.setItem(STORAGE_KEY, password);
+          localStorage.setItem(STORAGE_KEY, aesKey);
         }
 
         document.getElementById('unlockBox').classList.add('hidden');
@@ -422,24 +465,29 @@
         listStatus.textContent = '';
         data.forEach(item => {
           const li = document.createElement('li');
+          li.className = 'flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1';
 
           const info = document.createElement('div');
+          info.className = 'min-w-0';
+
           const nameSpan = document.createElement('div');
+          nameSpan.className = 'text-sm font-medium truncate';
           nameSpan.textContent = item.file_name;
           info.appendChild(nameSpan);
 
           if (item.total_chunks && item.total_chunks > 1) {
             const meta = document.createElement('div');
-            meta.className = 'meta';
+            meta.className = 'text-xs text-slate-500 dark:text-slate-400 mt-0.5';
             meta.textContent = `${item.total_chunks} chunks (2 MB each)`;
             info.appendChild(meta);
           }
 
           const actions = document.createElement('div');
-          actions.className = 'actions';
+          actions.className = 'flex items-center gap-2 shrink-0';
 
           const downloadBtn = document.createElement('button');
-          downloadBtn.className = 'secondary';
+          downloadBtn.type = 'button';
+          downloadBtn.className = 'px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer';
           downloadBtn.textContent = 'Download';
           downloadBtn.addEventListener('click', async () => {
             downloadBtn.disabled = true;
@@ -460,7 +508,8 @@
           });
 
           const removeBtn = document.createElement('button');
-          removeBtn.className = 'danger';
+          removeBtn.type = 'button';
+          removeBtn.className = 'px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer';
           removeBtn.textContent = 'Delete';
           removeBtn.addEventListener('click', async () => {
             downloadBtn.disabled = true;
@@ -492,7 +541,7 @@
     }
 
     document.getElementById('unlockBtn').addEventListener('click', () => {
-      const pwd = document.getElementById('secretKey').value;
+      const pwd = document.getElementById('secretKey').value || config.getKey();
       if (pwd) connectSupabase(pwd);
     });
 
@@ -540,7 +589,7 @@
 
       btn.disabled = true;
       try {
-        const gh = new GitHubBackup(db);
+        const gh = new GitHubBackup(db, { aesKey: config.getKey() });
         const uploaded = await gh.backupToSupabase(repo, msg => { status.textContent = msg; });
         status.textContent = `Uploaded: ${uploaded.file_name}`;
         await loadFiles();
@@ -552,7 +601,7 @@
     });
 
     window.addEventListener('DOMContentLoaded', () => {
-      const savedKey = localStorage.getItem(STORAGE_KEY);
+      const savedKey = config.getKey() || localStorage.getItem(STORAGE_KEY);
       if (savedKey) {
         document.getElementById('secretKey').value = savedKey;
         connectSupabase(savedKey);
