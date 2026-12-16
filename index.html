@@ -25,38 +25,7 @@
       </button>
     </div>
 
-    <div id="unlockBox" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
-      <label for="secretKey" class="block text-sm font-semibold">Enter Secret Key to Unlock Supabase</label>
-      <div class="flex flex-col sm:flex-row gap-2">
-        <input
-          type="password"
-          id="secretKey"
-          placeholder="Your AES passphrase"
-          class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-        />
-        <button
-          id="unlockBtn"
-          type="button"
-          class="px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-indigo-600 hover:bg-slate-800 dark:hover:bg-indigo-700 text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-        >
-          Unlock &amp; Connect
-        </button>
-      </div>
-      <div>
-        <label class="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
-          <input
-            type="checkbox"
-            id="rememberKey"
-            checked
-            class="rounded border-slate-300 dark:border-slate-700 text-indigo-600 focus:ring-indigo-500"
-          />
-          Save key to localStorage
-        </label>
-      </div>
-      <div id="unlockStatus" class="text-sm text-slate-500 dark:text-slate-400 min-h-[1.25rem]"></div>
-    </div>
-
-    <div id="appBox" class="hidden space-y-5">
+    <div id="appBox" class="space-y-5">
       <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
         <div class="flex items-center justify-between gap-2">
           <strong class="text-sm font-semibold">Upload File to <code class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-xs">memo</code></strong>
@@ -423,28 +392,20 @@
     }
 
     async function connectSupabase(password) {
-      const unlockStatus = document.getElementById('unlockStatus');
+      const listStatus = document.getElementById('listStatus');
       const key = password || config.getKey();
       if (!key) {
-        unlockStatus.textContent = 'Enter a secret key or set one in Config.';
+        listStatus.textContent = 'Set a secret key in Config first.';
         return;
       }
 
-      unlockStatus.textContent = 'Decrypting key...';
+      listStatus.textContent = 'Decrypting key...';
 
       try {
         db = await SupabaseDatabase.fromEncryptedConfig(supaConfig, key, 'memo');
-
-        if (document.getElementById('rememberKey').checked) {
-          localStorage.setItem(STORAGE_KEY, key);
-        }
-
-        document.getElementById('unlockBox').classList.add('hidden');
-        document.getElementById('appBox').classList.remove('hidden');
-        unlockStatus.textContent = '';
         await loadFiles();
       } catch (err) {
-        unlockStatus.textContent = 'Failed to decrypt key. Check your passphrase.';
+        listStatus.textContent = 'Failed to decrypt key. Check your passphrase.';
       }
     }
 
@@ -540,15 +501,9 @@
       }
     }
 
-    document.getElementById('unlockBtn').addEventListener('click', () => {
-      const pwd = document.getElementById('secretKey').value || config.getKey();
-      if (pwd) connectSupabase(pwd);
-    });
-
     document.getElementById('lockBtn').addEventListener('click', () => {
       db = null;
-      document.getElementById('appBox').classList.add('hidden');
-      document.getElementById('unlockBox').classList.remove('hidden');
+      config.open();
     });
 
     document.getElementById('uploadBtn').addEventListener('click', async () => {
@@ -559,6 +514,11 @@
       if (!fileInput.files.length) {
         uploadStatus.textContent = 'Please select a file first.';
         return;
+      }
+
+      if (!db) {
+        await connectSupabase(config.getKey());
+        if (!db) return;
       }
 
       const file = fileInput.files[0];
@@ -585,7 +545,12 @@
       const repo = document.getElementById('ghRepo').value;
       const status = document.getElementById('ghStatus');
       const btn = document.getElementById('ghBtn');
-      if (!db || !repo.trim()) return;
+      if (!repo.trim()) return;
+
+      if (!db) {
+        await connectSupabase(config.getKey());
+        if (!db) return;
+      }
 
       btn.disabled = true;
       try {
@@ -599,6 +564,8 @@
         btn.disabled = false;
       }
     });
+
+    connectSupabase(config.getKey());
   </script>
 </body>
 </html>
