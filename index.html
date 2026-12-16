@@ -23,13 +23,6 @@
       >
         Backup
       </button>
-      <button
-        id="openEncryptorBtn"
-        type="button"
-        class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors cursor-pointer"
-      >
-        Text Encryptor
-      </button>
     </div>
 
     <div id="appBox" class="space-y-5">
@@ -71,12 +64,7 @@
 
   <script>
     const config = new Config();
-    document.getElementById('openEncryptorBtn').addEventListener('click', () => {
-      config.open();
-      console.log(config.getKey());
-    });
-  </script>
-  <script>
+    console.log(config.getKey());
     const gdrive_oauth_client_id = '229768590175-cjd0of7n2ul6j3hp5lb5rj80tm0c7mef.apps.googleusercontent.com';
     const supaConfig = {
       key: '1bbummy3TLd69JM9iY6tC7EsAwgS8sPKjupg/PkeCDJV9iLYLqH0q8wIH4mjyJIu+1XDhVuh9aOOIt1Fj7Qbo4Bb6gKfpkHyL9j0Cb98GjbwVD8iAcGGzrzt',
