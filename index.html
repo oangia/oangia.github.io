@@ -11,6 +11,7 @@
   <script src="/js/config.js"></script>
   <script src="/js/crypto.js"></script>
   <script src="/js/github.js"></script>
+  <script src="/js/supabase.js"></script>
 </head>
 <body class="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased">
   <main class="max-w-xl mx-auto px-4 py-10 space-y-5">
@@ -76,294 +77,197 @@
     const REMOVE_BATCH_SIZE = 2;
     let db = null;
 
-    class SupabaseDatabase {
-      constructor(
-        client,
-        table = 'memo',
-        chunkSize = CHUNK_SIZE,
-        batchSize = DOWNLOAD_BATCH_SIZE,
-        removeBatchSize = REMOVE_BATCH_SIZE
-      ) {
-        this.client = client;
-        this.table = table;
-        this.chunkSize = chunkSize;
-        this.batchSize = batchSize;
-        this.removeBatchSize = removeBatchSize;
+    function bufferToRawBase64(arrayBuffer) {
+      const bytes = new Uint8Array(arrayBuffer);
+      const step = 0x8000;
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += step) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
       }
+      return btoa(binary);
+    }
 
-      static async fromEncryptedConfig(cfg, password, table = 'memo') {
-        const realAnonKey = await Crypto.decrypt(cfg.key, password);
-        const client = window.supabase.createClient(cfg.url, realAnonKey);
-        return new SupabaseDatabase(client, table);
+    function rawBase64ToUint8Array(base64) {
+      const clean = base64.includes(',') ? base64.split(',')[1] : base64;
+      const binary = atob(clean);
+      const len = binary.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binary.charCodeAt(i);
       }
+      return bytes;
+    }
 
-      static _bufferToRawBase64(arrayBuffer) {
-        const bytes = new Uint8Array(arrayBuffer);
-        const step = 0x8000;
-        let binary = '';
-        for (let i = 0; i < bytes.length; i += step) {
-          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
-        }
-        return btoa(binary);
+    function dataUrlToBlob(dataUrl, fallbackType = 'application/octet-stream') {
+      if (!dataUrl.startsWith('data:')) {
+        const bytes = rawBase64ToUint8Array(dataUrl);
+        return new Blob([bytes], { type: fallbackType });
       }
+      const [meta, base64Part] = dataUrl.split(',');
+      const mimeMatch = meta.match(/data:([^;]+);base64/);
+      const mimeType = mimeMatch ? mimeMatch[1] : fallbackType;
+      const bytes = rawBase64ToUint8Array(base64Part);
+      return new Blob([bytes], { type: mimeType });
+    }
 
-      static _rawBase64ToUint8Array(base64) {
-        const clean = base64.includes(',') ? base64.split(',')[1] : base64;
-        const binary = atob(clean);
-        const len = binary.length;
-        const bytes = new Uint8Array(len);
-        for (let i = 0; i < len; i++) {
-          bytes[i] = binary.charCodeAt(i);
-        }
-        return bytes;
-      }
-
-      static _dataUrlToBlob(dataUrl, fallbackType = 'application/octet-stream') {
-        if (!dataUrl.startsWith('data:')) {
-          const bytes = SupabaseDatabase._rawBase64ToUint8Array(dataUrl);
-          return new Blob([bytes], { type: fallbackType });
-        }
-        const [meta, base64Part] = dataUrl.split(',');
-        const mimeMatch = meta.match(/data:([^;]+);base64/);
-        const mimeType = mimeMatch ? mimeMatch[1] : fallbackType;
-        const bytes = SupabaseDatabase._rawBase64ToUint8Array(base64Part);
-        return new Blob([bytes], { type: mimeType });
-      }
-
-      static async _withRetry(fn, retries = 3, delayMs = 300) {
-        let lastErr;
-        for (let attempt = 1; attempt <= retries; attempt++) {
-          try {
-            return await fn();
-          } catch (err) {
-            lastErr = err;
-            if (attempt < retries) {
-              await new Promise(resolve => setTimeout(resolve, delayMs * attempt));
-            }
+    async function withRetry(fn, retries = 3, delayMs = 300) {
+      let lastErr;
+      for (let attempt = 1; attempt <= retries; attempt++) {
+        try {
+          return await fn();
+        } catch (err) {
+          lastErr = err;
+          if (attempt < retries) {
+            await new Promise(resolve => setTimeout(resolve, delayMs * attempt));
           }
         }
-        throw lastErr;
       }
+      throw lastErr;
+    }
 
-      async list() {
-        const { data, error } = await this.client
-          .from(this.table)
-          .select('id, file_name, created_at, upload_id, chunk_index, total_chunks')
-          .order('created_at', { ascending: false });
+    async function listMemoFiles() {
+      const rows = (await db.all()) ?? [];
+      rows.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
 
-        if (error) throw error;
-        const rows = data ?? [];
-
-        const seenUploads = new Set();
-        const items = [];
-        for (const row of rows) {
-          if (row.upload_id) {
-            if (seenUploads.has(row.upload_id)) continue;
-            seenUploads.add(row.upload_id);
-          }
-          items.push(row);
+      const seenUploads = new Set();
+      const items = [];
+      for (const row of rows) {
+        if (row.upload_id) {
+          if (seenUploads.has(row.upload_id)) continue;
+          seenUploads.add(row.upload_id);
         }
-        return items;
+        items.push(row);
       }
+      return items;
+    }
 
-      async upload(file, customName = null, onProgress = null) {
-        if (!file) throw new Error('Please select a file first.');
-        const fileName = customName || file.name;
-        const mimeType = file.type || 'application/octet-stream';
-        const totalChunks = Math.max(1, Math.ceil(file.size / this.chunkSize));
+    async function uploadMemoFile(file, customName = null, onProgress = null) {
+      if (!file) throw new Error('Please select a file first.');
+      const fileName = customName || file.name;
+      const mimeType = file.type || 'application/octet-stream';
+      const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
 
-        if (totalChunks === 1) {
-          if (onProgress) onProgress(1, 1);
-          const buffer = await file.arrayBuffer();
-          const rawBase64 = SupabaseDatabase._bufferToRawBase64(buffer);
-          const payload = `data:${mimeType};base64,${rawBase64}`;
-
-          const { data, error } = await this.client
-            .from(this.table)
-            .insert([{ file_name: fileName, base64_data: payload }])
-            .select('id, file_name, created_at')
-            .single();
-
-          if (error) throw error;
-          return data;
-        }
-
-        const uploadId = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
-        let firstRow = null;
-
-        for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
-          if (onProgress) onProgress(chunkIndex + 1, totalChunks);
-          const start = chunkIndex * this.chunkSize;
-          const end = Math.min(start + this.chunkSize, file.size);
-          const buffer = await file.slice(start, end).arrayBuffer();
-          const rawBase64 = SupabaseDatabase._bufferToRawBase64(buffer);
-
-          const { data, error } = await this.client
-            .from(this.table)
-            .insert([{
-              file_name: fileName,
-              base64_data: rawBase64,
-              upload_id: uploadId,
-              chunk_index: chunkIndex,
-              total_chunks: totalChunks,
-              mime_type: mimeType
-            }])
-            .select('id, file_name, created_at, upload_id')
-            .single();
-
-          if (error) {
-            await this.removeByUploadId(uploadId);
-            throw error;
-          }
-
-          if (!firstRow) firstRow = data;
-        }
-
-        return firstRow;
-      }
-
-      async download(id, fallbackName = 'download', onProgress = null) {
-        const { data: target, error: targetError } = await SupabaseDatabase._withRetry(async () => {
-          const res = await this.client
-            .from(this.table)
-            .select('id, file_name, base64_data, upload_id, total_chunks, mime_type')
-            .eq('id', id)
-            .single();
-          if (res.error) throw res.error;
-          return res;
-        });
-
-        const fileName = target.file_name || fallbackName;
-
-        let blob;
-        if (target.upload_id) {
-          const parts = [];
-          let resolvedMimeType = target.mime_type || 'application/octet-stream';
-          let offset = 0;
-          let expectedTotal = target.total_chunks || null;
-
-          while (true) {
-            const rangeEnd = offset + this.batchSize - 1;
-            const batch = await SupabaseDatabase._withRetry(async () => {
-              const { data, error } = await this.client
-                .from(this.table)
-                .select('chunk_index, base64_data, total_chunks, mime_type')
-                .eq('upload_id', target.upload_id)
-                .order('chunk_index', { ascending: true })
-                .range(offset, rangeEnd);
-              if (error) throw error;
-              return data;
-            });
-
-            if (!batch || !batch.length) break;
-
-            if (!expectedTotal && batch[0].total_chunks) {
-              expectedTotal = batch[0].total_chunks;
-            }
-            if (!target.mime_type && batch[0].mime_type) {
-              resolvedMimeType = batch[0].mime_type;
-            }
-
-            for (const row of batch) {
-              parts.push(SupabaseDatabase._rawBase64ToUint8Array(row.base64_data));
-            }
-
-            offset += batch.length;
-            if (onProgress) {
-              onProgress(parts.length, expectedTotal || parts.length);
-            }
-
-            if (batch.length < this.batchSize) break;
-          }
-
-          if (!parts.length) throw new Error('File chunks not found.');
-          blob = new Blob(parts, { type: resolvedMimeType });
-        } else {
-          blob = SupabaseDatabase._dataUrlToBlob(target.base64_data);
-        }
-
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = fileName;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-
-        return target;
-      }
-
-      async removeByUploadId(uploadId, onProgress = null) {
-        const allIds = [];
-        let offset = 0;
-
-        while (true) {
-          const rangeEnd = offset + this.removeBatchSize - 1;
-          const batch = await SupabaseDatabase._withRetry(async () => {
-            const { data, error } = await this.client
-              .from(this.table)
-              .select('id')
-              .eq('upload_id', uploadId)
-              .range(offset, rangeEnd);
-            if (error) throw error;
-            return data;
-          });
-
-          if (!batch || !batch.length) break;
-
-          for (const row of batch) {
-            allIds.push(row.id);
-          }
-
-          if (batch.length < this.removeBatchSize) break;
-          offset += batch.length;
-        }
-
-        let deletedCount = 0;
-        for (let i = 0; i < allIds.length; i += this.removeBatchSize) {
-          const idChunk = allIds.slice(i, i + this.removeBatchSize);
-          await SupabaseDatabase._withRetry(async () => {
-            const { error } = await this.client
-              .from(this.table)
-              .delete()
-              .in('id', idChunk);
-            if (error) throw error;
-          });
-
-          deletedCount += idChunk.length;
-          if (onProgress) {
-            onProgress(deletedCount, allIds.length);
-          }
-        }
-
-        return deletedCount;
-      }
-
-      async remove(id, onProgress = null) {
-        const { data: target, error: fetchError } = await this.client
-          .from(this.table)
-          .select('id, upload_id')
-          .eq('id', id)
-          .single();
-
-        if (fetchError) throw fetchError;
-
-        if (target.upload_id) {
-          return this.removeByUploadId(target.upload_id, onProgress);
-        }
-
+      if (totalChunks === 1) {
         if (onProgress) onProgress(1, 1);
-        await SupabaseDatabase._withRetry(async () => {
-          const { error } = await this.client
-            .from(this.table)
-            .delete()
-            .eq('id', id);
-          if (error) throw error;
-        });
+        const buffer = await file.arrayBuffer();
+        const rawBase64 = bufferToRawBase64(buffer);
+        const payload = `data:${mimeType};base64,${rawBase64}`;
 
-        return 1;
+        return await db.create({ file_name: fileName, base64_data: payload });
       }
+
+      const uploadId = crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      let firstRow = null;
+
+      for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+        if (onProgress) onProgress(chunkIndex + 1, totalChunks);
+        const start = chunkIndex * CHUNK_SIZE;
+        const end = Math.min(start + CHUNK_SIZE, file.size);
+        const buffer = await file.slice(start, end).arrayBuffer();
+        const rawBase64 = bufferToRawBase64(buffer);
+
+        try {
+          const created = await db.create({
+            file_name: fileName,
+            base64_data: rawBase64,
+            upload_id: uploadId,
+            chunk_index: chunkIndex,
+            total_chunks: totalChunks,
+            mime_type: mimeType
+          });
+          if (!firstRow) firstRow = created;
+        } catch (err) {
+          await deleteMemoByUploadId(uploadId);
+          throw err;
+        }
+      }
+
+      return firstRow;
+    }
+
+    async function downloadMemoFile(id, fallbackName = 'download', onProgress = null) {
+      const target = await withRetry(() => db.find(id));
+      const fileName = target.file_name || fallbackName;
+
+      let blob;
+      if (target.upload_id) {
+        const allRows = await withRetry(() => db.all());
+        const chunkRows = (allRows ?? [])
+          .filter(row => row.upload_id === target.upload_id)
+          .sort((a, b) => (a.chunk_index ?? 0) - (b.chunk_index ?? 0));
+
+        if (!chunkRows.length) throw new Error('File chunks not found.');
+
+        const resolvedMimeType =
+          target.mime_type ||
+          chunkRows.find(r => r.mime_type)?.mime_type ||
+          'application/octet-stream';
+        const expectedTotal =
+          target.total_chunks ||
+          chunkRows.find(r => r.total_chunks)?.total_chunks ||
+          chunkRows.length;
+
+        const parts = [];
+        for (let i = 0; i < chunkRows.length; i += DOWNLOAD_BATCH_SIZE) {
+          const batch = chunkRows.slice(i, i + DOWNLOAD_BATCH_SIZE);
+          for (const row of batch) {
+            parts.push(rawBase64ToUint8Array(row.base64_data));
+          }
+          if (onProgress) {
+            onProgress(parts.length, expectedTotal);
+          }
+        }
+
+        blob = new Blob(parts, { type: resolvedMimeType });
+      } else {
+        blob = dataUrlToBlob(target.base64_data);
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+      return target;
+    }
+
+    async function deleteMemoByUploadId(uploadId, onProgress = null) {
+      const allRows = await withRetry(() => db.all());
+      const ids = (allRows ?? [])
+        .filter(row => row.upload_id === uploadId)
+        .map(row => row.id);
+
+      let deletedCount = 0;
+      for (let i = 0; i < ids.length; i += REMOVE_BATCH_SIZE) {
+        const idChunk = ids.slice(i, i + REMOVE_BATCH_SIZE);
+        for (const chunkId of idChunk) {
+          await withRetry(() => db.delete(chunkId));
+          deletedCount += 1;
+        }
+        if (onProgress) {
+          onProgress(deletedCount, ids.length);
+        }
+      }
+
+      return deletedCount;
+    }
+
+    async function deleteMemoFile(id, onProgress = null) {
+      const target = await db.find(id);
+
+      if (target.upload_id) {
+        return deleteMemoByUploadId(target.upload_id, onProgress);
+      }
+
+      if (onProgress) onProgress(1, 1);
+      await withRetry(() => db.delete(id));
+      return 1;
     }
 
     async function connectSupabase(password) {
@@ -377,7 +281,9 @@
       listStatus.textContent = 'Decrypting key...';
 
       try {
-        db = await SupabaseDatabase.fromEncryptedConfig(supaConfig, key, 'memo');
+        const realAnonKey = await Crypto.decrypt(supaConfig.key, key);
+        const client = window.supabase.createClient(supaConfig.url, realAnonKey);
+        db = new SupabaseDatabase(client, 'memo');
         await loadFiles();
       } catch (err) {
         listStatus.textContent = 'Failed to decrypt key. Check your passphrase.';
@@ -391,7 +297,7 @@
       fileList.innerHTML = '';
 
       try {
-        const data = await db.list();
+        const data = await listMemoFiles();
 
         if (!data.length) {
           listStatus.textContent = 'No files uploaded yet.';
@@ -430,7 +336,7 @@
             removeBtn.disabled = true;
             const prevStatus = listStatus.textContent;
             try {
-              await db.download(item.id, item.file_name, (current, total) => {
+              await downloadMemoFile(item.id, item.file_name, (current, total) => {
                 listStatus.textContent = `Downloading ${item.file_name}: chunk ${current} of ${total}...`;
               });
               listStatus.textContent = prevStatus;
@@ -452,7 +358,7 @@
             removeBtn.disabled = true;
             const prevStatus = listStatus.textContent;
             try {
-              await db.remove(item.id, (deleted, total) => {
+              await deleteMemoFile(item.id, (deleted, total) => {
                 listStatus.textContent = `Deleting ${item.file_name}: ${deleted} of ${total} chunks...`;
               });
               listStatus.textContent = prevStatus;
@@ -496,7 +402,7 @@
       uploadStatus.textContent = 'Preparing upload...';
 
       try {
-        await db.upload(file, null, (current, total) => {
+        await uploadMemoFile(file, null, (current, total) => {
           uploadStatus.textContent = total > 1
             ? `Uploading chunk ${current} of ${total}...`
             : 'Encoding and uploading...';
