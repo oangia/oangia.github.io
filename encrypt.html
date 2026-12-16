@@ -10,6 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <!-- Load Crypto Class -->
+  <script src="js/crypto.js"></script>
 </head>
 <body class="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 font-['Inter',sans-serif] flex items-center justify-center p-4">
 
@@ -182,50 +184,7 @@
       showStatus('Key cleared.');
     });
 
-    // Derive a 256-bit AES-GCM key from passphrase + salt using PBKDF2
-    async function deriveKey(passphrase, salt, usages) {
-      const enc = new TextEncoder();
-      const baseKey = await crypto.subtle.importKey(
-        'raw',
-        enc.encode(passphrase),
-        'PBKDF2',
-        false,
-        ['deriveKey']
-      );
-      return crypto.subtle.deriveKey(
-        {
-          name: 'PBKDF2',
-          salt: salt,
-          iterations: 100000,
-          hash: 'SHA-256'
-        },
-        baseKey,
-        { name: 'AES-GCM', length: 256 },
-        false,
-        usages
-      );
-    }
-
-    // Convert Uint8Array to Base64
-    function toBase64(bytes) {
-      let binary = '';
-      for (let i = 0; i < bytes.length; i++) {
-        binary += String.fromCharCode(bytes[i]);
-      }
-      return btoa(binary);
-    }
-
-    // Convert Base64 to Uint8Array
-    function fromBase64(base64) {
-      const binary = atob(base64.trim());
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      return bytes;
-    }
-
-    // Encrypt plaintext -> Base64(16B salt + 12B iv + ciphertext)
+    // Encrypt plaintext using Crypto.encrypt
     encryptBtn.addEventListener('click', async () => {
       const key = secretKeyInput.value;
       const text = messageInput.value;
@@ -234,55 +193,23 @@
       if (!text) return showStatus('Please enter text to encrypt.', true);
 
       try {
-        const salt = crypto.getRandomValues(new Uint8Array(16));
-        const iv = crypto.getRandomValues(new Uint8Array(12));
-        const aesKey = await deriveKey(key, salt, ['encrypt']);
-
-        const encrypted = await crypto.subtle.encrypt(
-          { name: 'AES-GCM', iv: iv },
-          aesKey,
-          new TextEncoder().encode(text)
-        );
-
-        const cipherBytes = new Uint8Array(encrypted);
-        const combined = new Uint8Array(salt.length + iv.length + cipherBytes.length);
-        combined.set(salt, 0);
-        combined.set(iv, salt.length);
-        combined.set(cipherBytes, salt.length + iv.length);
-
-        outputText.value = toBase64(combined);
+        outputText.value = await Crypto.encrypt(text, key);
         showStatus('Encrypted successfully.');
       } catch (err) {
         showStatus('Encryption failed.', true);
       }
     });
 
-    // Decrypt Base64(16B salt + 12B iv + ciphertext) -> plaintext
+    // Decrypt Base64 ciphertext using Crypto.decrypt
     decryptBtn.addEventListener('click', async () => {
       const key = secretKeyInput.value;
-      const payload = messageInput.value;
+      const payload = messageInput.value.trim();
 
       if (!key) return showStatus('Please enter a secret key.', true);
-      if (!payload.trim()) return showStatus('Please enter Base64 text to decrypt.', true);
+      if (!payload) return showStatus('Please enter Base64 text to decrypt.', true);
 
       try {
-        const combined = fromBase64(payload);
-        if (combined.length < 44) {
-          return showStatus('Invalid encrypted text.', true);
-        }
-
-        const salt = combined.slice(0, 16);
-        const iv = combined.slice(16, 28);
-        const cipherBytes = combined.slice(28);
-        const aesKey = await deriveKey(key, salt, ['decrypt']);
-
-        const decrypted = await crypto.subtle.decrypt(
-          { name: 'AES-GCM', iv: iv },
-          aesKey,
-          cipherBytes
-        );
-
-        outputText.value = new TextDecoder().decode(decrypted);
+        outputText.value = await Crypto.decrypt(payload, key);
         showStatus('Decrypted successfully.');
       } catch (err) {
         outputText.value = '';
