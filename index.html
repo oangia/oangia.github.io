@@ -424,13 +424,19 @@
 
     async function connectSupabase(password) {
       const unlockStatus = document.getElementById('unlockStatus');
+      const key = password || config.getKey();
+      if (!key) {
+        unlockStatus.textContent = 'Enter a secret key or set one in Config.';
+        return;
+      }
+
       unlockStatus.textContent = 'Decrypting key...';
 
       try {
-        db = await SupabaseDatabase.fromEncryptedConfig(supaConfig, password, 'memo');
+        db = await SupabaseDatabase.fromEncryptedConfig(supaConfig, key, 'memo');
 
         if (document.getElementById('rememberKey').checked) {
-          localStorage.setItem(STORAGE_KEY, password);
+          localStorage.setItem(STORAGE_KEY, key);
         }
 
         document.getElementById('unlockBox').classList.add('hidden');
@@ -535,7 +541,7 @@
     }
 
     document.getElementById('unlockBtn').addEventListener('click', () => {
-      const pwd = document.getElementById('secretKey').value;
+      const pwd = document.getElementById('secretKey').value || config.getKey();
       if (pwd) connectSupabase(pwd);
     });
 
@@ -591,14 +597,6 @@
         status.textContent = 'Failed: ' + err.message;
       } finally {
         btn.disabled = false;
-      }
-    });
-
-    window.addEventListener('DOMContentLoaded', () => {
-      const savedKey = localStorage.getItem(STORAGE_KEY) || config.getKey();
-      if (savedKey) {
-        document.getElementById('secretKey').value = savedKey;
-        connectSupabase(savedKey);
       }
     });
   </script>
