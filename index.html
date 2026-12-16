@@ -6,6 +6,7 @@
   <title>Supabase Memo Backup</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="js/crypto.js"></script>
   <style>
     body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; color: #111; }
     h2 { margin-bottom: 12px; }
@@ -97,30 +98,8 @@
         this.removeBatchSize = removeBatchSize;
       }
 
-      static async decryptKey(encryptedBase64, password) {
-        const raw = Uint8Array.from(atob(encryptedBase64), c => c.charCodeAt(0));
-        const salt = raw.slice(0, 16);
-        const iv = raw.slice(16, 28);
-        const data = raw.slice(28);
-
-        const enc = new TextEncoder();
-        const keyMaterial = await crypto.subtle.importKey(
-          'raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']
-        );
-        const aesKey = await crypto.subtle.deriveKey(
-          { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
-          keyMaterial,
-          { name: 'AES-GCM', length: 256 },
-          false,
-          ['decrypt']
-        );
-
-        const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, aesKey, data);
-        return new TextDecoder().decode(decrypted);
-      }
-
       static async fromEncryptedConfig(config, password, table = 'memo') {
-        const realAnonKey = await SupabaseDatabase.decryptKey(config.key, password);
+        const realAnonKey = await Crypto.decrypt(config.key, password);
         const client = window.supabase.createClient(config.url, realAnonKey);
         return new SupabaseDatabase(client, table);
       }
