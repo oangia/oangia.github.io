@@ -6,7 +6,8 @@
   <title>Supabase Memo Backup</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="js/crypto.js"></script>
+  <script src="/js/crypto.js"></script>
+  <script src="/js/github.js"></script>
   <style>
     body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; color: #111; }
     h2 { margin-bottom: 12px; }
@@ -373,35 +374,6 @@
       }
     }
 
-    async function fetchRepoZip(repoInput, onStatus) {
-      const clean = repoInput.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/, '').replace(/\/+$/, '');
-      const [owner, repo] = clean.split('/');
-      if (!owner || !repo) throw new Error('Use user/repo format.');
-
-      onStatus('Fetching repo info...');
-      const repoRes = await fetch(`https://api.github.com/repos/${owner}/${repo}`);
-      if (!repoRes.ok) throw new Error(`Repo error (${repoRes.status})`);
-      const branch = (await repoRes.json()).default_branch || 'main';
-
-      onStatus('Fetching file tree...');
-      const treeRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
-      if (!treeRes.ok) throw new Error(`Tree error (${treeRes.status})`);
-      const blobs = ((await treeRes.json()).tree || []).filter(i => i.type === 'blob');
-
-      const zip = new JSZip();
-      let done = 0;
-      for (const item of blobs) {
-        const blobJson = await (await fetch(item.url)).json();
-        zip.file(`${repo}/${item.path}`, (blobJson.content || '').replace(/\s/g, ''), { base64: true });
-        done++;
-        onStatus(`Downloading ${done}/${blobs.length}...`);
-      }
-
-      onStatus('Zipping...');
-      const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-      return new File([blob], `${repo}-${branch}.zip`, { type: 'application/zip' });
-    }
-
     async function connectSupabase(password) {
       const unlockStatus = document.getElementById('unlockStatus');
       unlockStatus.textContent = 'Decrypting key...';
@@ -557,11 +529,9 @@
 
       btn.disabled = true;
       try {
-        const zipFile = await fetchRepoZip(repo, msg => { status.textContent = msg; });
-        await db.upload(zipFile, zipFile.name, (c, t) => {
-          status.textContent = t > 1 ? `Uploading chunk ${c}/${t}...` : 'Uploading...';
-        });
-        status.textContent = `Uploaded: ${zipFile.name}`;
+        const gh = new GitHubBackup(db);
+        const uploaded = await gh.backupToSupabase(repo, msg => { status.textContent = msg; });
+        status.textContent = `Uploaded: ${uploaded.file_name}`;
         await loadFiles();
       } catch (err) {
         status.textContent = 'Failed: ' + err.message;
