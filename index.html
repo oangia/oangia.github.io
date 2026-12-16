@@ -32,6 +32,7 @@
           <button
             id="lockBtn"
             type="button"
+            onclick="config.open()"
             class="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-medium transition-colors cursor-pointer"
           >
             Lock / Change Key
@@ -476,11 +477,6 @@
         listStatus.textContent = 'Error loading files: ' + err.message;
       }
     }
-
-    document.getElementById('lockBtn').addEventListener('click', () => {
-      db = null;
-      config.open();
-    });
 
     document.getElementById('uploadBtn').addEventListener('click', async () => {
       const fileInput = document.getElementById('fileInput');
