@@ -114,6 +114,13 @@
   </main>
 
   <script>
+    const config = new Config();
+    document.getElementById('openEncryptorBtn').addEventListener('click', () => {
+      config.open();
+      console.log(config.getKey());
+    });
+  </script>
+  <script>
     const supaConfig = {
       key: '1bbummy3TLd69JM9iY6tC7EsAwgS8sPKjupg/PkeCDJV9iLYLqH0q8wIH4mjyJIu+1XDhVuh9aOOIt1Fj7Qbo4Bb6gKfpkHyL9j0Cb98GjbwVD8iAcGGzrzt',
       url: 'https://ponpikrspewbsjqmmjiw.supabase.co'
@@ -123,13 +130,7 @@
     const CHUNK_SIZE = 2 * 1024 * 1024;
     const DOWNLOAD_BATCH_SIZE = 2;
     const REMOVE_BATCH_SIZE = 2;
-
-    const config = new Config({ storageKey: STORAGE_KEY });
     let db = null;
-
-    document.getElementById('openEncryptorBtn').addEventListener('click', () => {
-      config.open();
-    });
 
     class SupabaseDatabase {
       constructor(
@@ -147,8 +148,7 @@
       }
 
       static async fromEncryptedConfig(cfg, password, table = 'memo') {
-        const aesKey = password || config.getKey();
-        const realAnonKey = await Crypto.decrypt(cfg.key, aesKey);
+        const realAnonKey = await Crypto.decrypt(cfg.key, password);
         const client = window.supabase.createClient(cfg.url, realAnonKey);
         return new SupabaseDatabase(client, table);
       }
@@ -424,19 +424,13 @@
 
     async function connectSupabase(password) {
       const unlockStatus = document.getElementById('unlockStatus');
-      const aesKey = password || config.getKey();
-      if (!aesKey) {
-        unlockStatus.textContent = 'Enter a secret key or set one in Config.';
-        return;
-      }
-
       unlockStatus.textContent = 'Decrypting key...';
 
       try {
-        db = await SupabaseDatabase.fromEncryptedConfig(supaConfig, aesKey, 'memo');
+        db = await SupabaseDatabase.fromEncryptedConfig(supaConfig, password, 'memo');
 
         if (document.getElementById('rememberKey').checked) {
-          localStorage.setItem(STORAGE_KEY, aesKey);
+          localStorage.setItem(STORAGE_KEY, password);
         }
 
         document.getElementById('unlockBox').classList.add('hidden');
@@ -541,7 +535,7 @@
     }
 
     document.getElementById('unlockBtn').addEventListener('click', () => {
-      const pwd = document.getElementById('secretKey').value || config.getKey();
+      const pwd = document.getElementById('secretKey').value;
       if (pwd) connectSupabase(pwd);
     });
 
@@ -589,7 +583,7 @@
 
       btn.disabled = true;
       try {
-        const gh = new GitHubBackup(db, { aesKey: config.getKey() });
+        const gh = new GitHubBackup(db);
         const uploaded = await gh.backupToSupabase(repo, msg => { status.textContent = msg; });
         status.textContent = `Uploaded: ${uploaded.file_name}`;
         await loadFiles();
@@ -601,7 +595,7 @@
     });
 
     window.addEventListener('DOMContentLoaded', () => {
-      const savedKey = config.getKey() || localStorage.getItem(STORAGE_KEY);
+      const savedKey = localStorage.getItem(STORAGE_KEY) || config.getKey();
       if (savedKey) {
         document.getElementById('secretKey').value = savedKey;
         connectSupabase(savedKey);
