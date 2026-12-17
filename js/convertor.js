@@ -281,6 +281,8 @@ class Convertor {
       const link = e.target.closest('a.rid-link');
       if (link) {
         e.preventDefault();
+        e.stopPropagation();
+
         const targetId = link.dataset.target;
         if (!targetId) return;
 
@@ -290,12 +292,6 @@ class Convertor {
 
         container.querySelectorAll('tr.entry-row.highlight').forEach(el => el.classList.remove('highlight'));
         targetEl.classList.add('highlight');
-
-        const jsonRow = targetEl.nextElementSibling;
-        if (jsonRow && jsonRow.classList.contains('json-row')) {
-          jsonRow.classList.add('open');
-        }
-
         targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
