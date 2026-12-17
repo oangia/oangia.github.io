@@ -282,14 +282,25 @@ class Convertor {
       if (link) {
         e.preventDefault();
         const targetId = link.dataset.target;
-        const targetEl = document.getElementById(targetId);
+        if (!targetId) return;
+
+        const selector = `tr.entry-row#${CSS.escape(targetId)}`;
+        const targetEl = container.querySelector(selector) || document.getElementById(targetId);
         if (!targetEl) return;
 
         container.querySelectorAll('tr.entry-row.highlight').forEach(el => el.classList.remove('highlight'));
         targetEl.classList.add('highlight');
+
+        const jsonRow = targetEl.nextElementSibling;
+        if (jsonRow && jsonRow.classList.contains('json-row')) {
+          jsonRow.classList.add('open');
+        }
+
         targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
+
+      if (e.target.closest('tr.json-row')) return;
 
       const rowEl = e.target.closest('tr.entry-row');
       if (!rowEl) return;
@@ -303,10 +314,17 @@ class Convertor {
 
   run() {
     return this.jsonBlocks.map((block) => {
-      const handler = this.extractors[block.class];
-      const extractorsResponse = typeof handler === 'function'
-        ? handler(block)
-        : (handler && typeof handler.extract === 'function' ? handler.extract(block) : Convertor.escapeHtml(block.class));
+      const hasHandler = Object.prototype.hasOwnProperty.call(this.extractors, block.class);
+      const handler = hasHandler ? this.extractors[block.class] : null;
+
+      let extractorsResponse = '';
+      if (typeof handler === 'function') {
+        extractorsResponse = handler(block);
+      } else if (handler && typeof handler.extract === 'function') {
+        extractorsResponse = handler.extract(block);
+      } else if (!hasHandler) {
+        extractorsResponse = Convertor.escapeHtml(block.class);
+      }
 
       const escapedRid = Convertor.escapeHtml(block.rid);
       const responseHtml = extractorsResponse || '';
