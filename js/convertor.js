@@ -277,8 +277,6 @@ class Convertor {
   attachClickListener(container) {
     if (!container) return;
 
-    const labelIndicator = container.querySelector('#activeLabelBanner');
-
     container.addEventListener('click', (e) => {
       const link = e.target.closest('a.rid-link');
       if (link) {
@@ -294,13 +292,6 @@ class Convertor {
 
         container.querySelectorAll('tr.entry-row.highlight').forEach(el => el.classList.remove('highlight'));
         targetEl.classList.add('highlight');
-
-        const activeLabel = targetEl.dataset.label || '(no label)';
-        if (labelIndicator) {
-          labelIndicator.textContent = `Label: ${activeLabel}`;
-          labelIndicator.classList.remove('hidden');
-        }
-
         targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
@@ -339,8 +330,10 @@ class Convertor {
       }
 
       const escapedRid = Convertor.escapeHtml(block.rid);
-      const escapedLabel = Convertor.escapeHtml(currentLabel);
-      const responseHtml = extractorsResponse || '';
+      const labelSuffix = block.class === 'Command' && currentLabel
+        ? ` <span class="cmd-label text-[#e6d68a] text-[12px]">[${Convertor.escapeHtml(currentLabel)}]</span>`
+        : '';
+      const responseHtml = `${extractorsResponse || ''}${labelSuffix}`;
 
       return {
         rid: block.rid,
@@ -348,7 +341,7 @@ class Convertor {
         json: block,
         response: extractorsResponse,
         html: `
-          <tr class="entry-row" id="rid-${escapedRid}" data-label="${escapedLabel}">
+          <tr class="entry-row" id="rid-${escapedRid}">
             <td class="col-rid">${escapedRid}</td>
             <td class="col-res">${responseHtml}</td>
           </tr>
