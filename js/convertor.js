@@ -330,10 +330,10 @@ class Convertor {
       }
 
       const escapedRid = Convertor.escapeHtml(block.rid);
-      const labelSuffix = block.class === 'Command' && currentLabel
-        ? ` <span class="cmd-label text-[#e6d68a] text-[12px]">[${Convertor.escapeHtml(currentLabel)}]</span>`
+      const labelTag = block.class !== 'Label' && currentLabel
+        ? ` <span class="text-[#e6d68a] text-[12px]">[${Convertor.escapeHtml(currentLabel)}]</span>`
         : '';
-      const responseHtml = `${extractorsResponse || ''}${labelSuffix}`;
+      const responseHtml = `${extractorsResponse || ''}${labelTag}`;
 
       return {
         rid: block.rid,
