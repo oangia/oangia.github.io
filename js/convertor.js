@@ -271,7 +271,7 @@ class Convertor {
   static async fromFile(file, extractorsMap = {}) {
     const text = await file.text();
     const jsonBlocks = Convertor.parseAssetToJsonBlocks(text);
-    return new Convert(jsonBlocks, extractorsMap);
+    return new Convertor(jsonBlocks, extractorsMap);
   }
 
   attachClickListener(container) {
@@ -285,18 +285,18 @@ class Convertor {
         const targetEl = document.getElementById(targetId);
         if (!targetEl) return;
 
-        container.querySelectorAll('.entry.highlight').forEach(el => el.classList.remove('highlight'));
+        container.querySelectorAll('tr.entry-row.highlight').forEach(el => el.classList.remove('highlight'));
         targetEl.classList.add('highlight');
         targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
 
-      const entryEl = e.target.closest('.entry');
-      if (!entryEl) return;
+      const rowEl = e.target.closest('tr.entry-row');
+      if (!rowEl) return;
 
-      const rowEl = entryEl.closest('.entry-row');
-      if (rowEl) {
-        rowEl.classList.toggle('open');
+      const jsonRow = rowEl.nextElementSibling;
+      if (jsonRow && jsonRow.classList.contains('json-row')) {
+        jsonRow.classList.toggle('open');
       }
     });
   }
@@ -309,19 +309,22 @@ class Convertor {
         : (handler && typeof handler.extract === 'function' ? handler.extract(block) : Convertor.escapeHtml(block.class));
 
       const escapedRid = Convertor.escapeHtml(block.rid);
-      const lineText = extractorsResponse
-        ? `${escapedRid}: ${extractorsResponse}`
-        : escapedRid;
+      const responseHtml = extractorsResponse || '';
 
       return {
         rid: block.rid,
         json: block,
-        lineText,
+        response: extractorsResponse,
         html: `
-          <div class="entry-row">
-            <div class="entry" id="rid-${escapedRid}">${lineText}</div>
-            <pre class="json-panel">${Convertor.escapeHtml(JSON.stringify(block, null, 2))}</pre>
-          </div>
+          <tr class="entry-row" id="rid-${escapedRid}">
+            <td class="col-rid">${escapedRid}</td>
+            <td class="col-res">${responseHtml}</td>
+          </tr>
+          <tr class="json-row">
+            <td class="json-cell" colspan="2">
+              <pre class="json-panel">${Convertor.escapeHtml(JSON.stringify(block, null, 2))}</pre>
+            </td>
+          </tr>
         `
       };
     });
