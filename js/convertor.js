@@ -1,0 +1,329 @@
+class Convertor {
+  constructor(jsonBlocks = [], extractorsMap = {}) {
+    this.jsonBlocks = Array.isArray(jsonBlocks) ? jsonBlocks : [];
+    this.extractors = extractorsMap;
+  }
+
+  static unquoteYaml(val) {
+    val = (val ?? '').trim();
+    if ((val.startsWith("'") && val.endsWith("'")) || (val.startsWith('"') && val.endsWith('"'))) {
+      return val.slice(1, -1);
+    }
+    return val;
+  }
+
+  static escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  static linkRid(id) {
+    const safeId = Convert.escapeHtml(id);
+    return `<a class="rid-link" href="#rid-${safeId}" data-target="rid-${safeId}">${safeId}</a>`;
+  }
+
+  static getIndent(line) {
+    const m = line.match(/^([ \t]*)/);
+    return m ? m[1].length : 0;
+  }
+
+  static parseYamlNode(lines, startIdx, minIndent) {
+    let i = startIdx;
+    while (i < lines.length && !lines[i].trim()) i++;
+    if (i >= lines.length) return { value: null, nextIndex: i };
+
+    const firstIndent = Convert.getIndent(lines[i]);
+    if (firstIndent < minIndent) return { value: null, nextIndex: i };
+
+    const isArray = /^\s*-\s+/.test(lines[i]);
+    if (isArray) {
+      const arr = [];
+      while (i < lines.length) {
+        if (!lines[i].trim()) { i++; continue; }
+        const indent = Convert.getIndent(lines[i]);
+        if (indent < firstIndent) break;
+        if (indent > firstIndent) { i++; continue; }
+
+        const itemMatch = lines[i].match(/^\s*-\s*(.*)$/);
+        if (!itemMatch) break;
+
+        const rest = itemMatch[1].trim();
+        i++;
+
+        const itemLines = [];
+        if (rest) {
+          itemLines.push(' '.repeat(firstIndent + 2) + rest);
+        }
+        while (i < lines.length) {
+          if (!lines[i].trim()) { itemLines.push(lines[i]); i++; continue; }
+          const nextIndent = Convert.getIndent(lines[i]);
+          if (nextIndent <= firstIndent) break;
+          itemLines.push(lines[i]);
+          i++;
+        }
+
+        if (itemLines.length) {
+          const parsedItem = Convert.parseYamlNode(itemLines, 0, 0);
+          arr.push(parsedItem.value);
+        } else {
+          arr.push(null);
+        }
+      }
+      return { value: arr, nextIndex: i };
+    }
+
+    const obj = {};
+    while (i < lines.length) {
+      if (!lines[i].trim()) { i++; continue; }
+      const indent = Convert.getIndent(lines[i]);
+      if (indent < firstIndent) break;
+      if (indent > firstIndent) { i++; continue; }
+
+      const kvMatch = lines[i].match(/^\s*([^:\s][^:]*?)\s*:\s*(.*)$/);
+      if (!kvMatch) { i++; continue; }
+
+      const rawKey = kvMatch[1].trim();
+      const inlineVal = kvMatch[2].trim();
+      i++;
+
+      let nextNonEmpty = i;
+      while (nextNonEmpty < lines.length && !lines[nextNonEmpty].trim()) nextNonEmpty++;
+
+      const hasChildren = nextNonEmpty < lines.length && Convert.getIndent(lines[nextNonEmpty]) > indent;
+
+      let fieldVal;
+      if (hasChildren) {
+        const childIndent = Convert.getIndent(lines[nextNonEmpty]);
+        const childParsed = Convert.parseYamlNode(lines, nextNonEmpty, childIndent);
+        fieldVal = childParsed.value;
+        i = childParsed.nextIndex;
+      } else if (inlineVal === '[]') {
+        fieldVal = [];
+      } else if (inlineVal === '{}') {
+        fieldVal = {};
+      } else if (inlineVal.startsWith('{') && inlineVal.endsWith('}')) {
+        const flowObj = {};
+        const inner = inlineVal.slice(1, -1);
+        for (const part of inner.split(',')) {
+          const colonIdx = part.indexOf(':');
+          if (colonIdx !== -1) {
+            const fk = part.slice(0, colonIdx).trim();
+            const fv = Convert.unquoteYaml(part.slice(colonIdx + 1));
+            if (fk) flowObj[fk] = fv;
+          }
+        }
+        fieldVal = flowObj;
+      } else {
+        fieldVal = Convert.unquoteYaml(inlineVal);
+      }
+
+      if (Object.prototype.hasOwnProperty.call(obj, rawKey)) {
+        if (!Array.isArray(obj[rawKey])) {
+          obj[rawKey] = [obj[rawKey]];
+        }
+        obj[rawKey].push(fieldVal);
+      } else {
+        obj[rawKey] = fieldVal;
+      }
+    }
+
+    return { value: obj, nextIndex: i };
+  }
+
+  static sectionToJson(rid, rawClass, blockLines) {
+    const cls = (rawClass || '').replace(/ScriptLine/g, '').trim();
+    const parsed = Convert.parseYamlNode(blockLines, 0, 0);
+    const root = (parsed.value && typeof parsed.value === 'object' && !Array.isArray(parsed.value))
+      ? parsed.value
+      : {};
+
+    const data = (root.data && typeof root.data === 'object') ? root.data : root;
+    return {
+      rid,
+      class: cls,
+      data
+    };
+  }
+
+  static parseAssetToJsonBlocks(text) {
+    const lines = text.split(/\r?\n/);
+    const blocks = [];
+
+    let currentRid = null;
+    let currentClass = null;
+    let blockLines = [];
+
+    const flush = () => {
+      if (currentRid !== null && currentClass !== null) {
+        blocks.push(Convert.sectionToJson(currentRid, currentClass, blockLines));
+      }
+    };
+
+    for (const line of lines) {
+      const ridMatch = line.match(/^\s*-\s*rid:\s*(\S+)/);
+      if (ridMatch) {
+        flush();
+        currentRid = ridMatch[1];
+        currentClass = null;
+        blockLines = [];
+        continue;
+      }
+
+      if (currentRid !== null) {
+        if (currentClass === null) {
+          const classMatch = line.match(/^\s*type:\s*\{[^}]*\bclass:\s*([^,}]+)/);
+          if (classMatch) {
+            currentClass = classMatch[1].trim();
+            continue;
+          }
+        }
+        blockLines.push(line);
+      }
+    }
+
+    flush();
+    return blocks;
+  }
+
+  static readValueField(field) {
+    if (field == null) return '';
+    if (typeof field !== 'object') return String(field).trim();
+
+    const hasVal = field.hasValue;
+    if (String(hasVal ?? '').trim() === '0') return '';
+
+    return String(field.value ?? '').trim();
+  }
+
+  static extractCondition(data) {
+    return Convert.readValueField(data.ConditionalExpression);
+  }
+
+  static extractExpression(data) {
+    return Convert.readValueField(data.Expression);
+  }
+
+  static formatPathParts(path1, path2) {
+    if (path1 && path2) return `${path1}.${path2}`;
+    if (!path1 && path2) return `.${path2}`;
+    if (path1 && !path2) return path1;
+    return '';
+  }
+
+  static extractNameValuePath(containerObj) {
+    if (!containerObj || typeof containerObj !== 'object') return '';
+
+    const path1 = Convert.readValueField(containerObj.name);
+
+    let path2 = '';
+    if (Array.isArray(containerObj.value)) {
+      for (const candidate of containerObj.value) {
+        const v = Convert.readValueField(candidate);
+        if (v) {
+          path2 = v;
+          break;
+        }
+      }
+    } else {
+      path2 = Convert.readValueField(containerObj.value);
+    }
+
+    return Convert.formatPathParts(path1, path2);
+  }
+
+  static extractPathField(pathField) {
+    if (!pathField || typeof pathField !== 'object') return '';
+    if (String(pathField.hasValue ?? '').trim() === '0') return '';
+
+    const pathVal = pathField.value;
+    if (!pathVal || typeof pathVal !== 'object') return '';
+
+    return Convert.extractNameValuePath(pathVal);
+  }
+
+  static extractGotoPath(data) {
+    return Convert.extractPathField(data.Path);
+  }
+
+  static extractScenePath(data) {
+    const target = data.AppearanceAndTransition;
+    if (!target || typeof target !== 'object') return '';
+    if (String(target.hasValue ?? '').trim() === '0') return '';
+
+    const holder = (target.value && typeof target.value === 'object' && !Array.isArray(target.value))
+      ? target.value
+      : target;
+
+    return Convert.extractNameValuePath(holder);
+  }
+
+  static formatJump(entry, keyword) {
+    const cond = Convert.extractCondition(entry.data);
+    const path = Convert.extractGotoPath(entry.data);
+    if (cond && path) return Convert.escapeHtml(`if ${cond} then ${keyword} ${path}`);
+    if (cond) return Convert.escapeHtml(`if ${cond}`);
+    if (path) return Convert.escapeHtml(`${keyword} ${path}`);
+    return '';
+  }
+
+  static async fromFile(file, extractorsMap = {}) {
+    const text = await file.text();
+    const jsonBlocks = Convert.parseAssetToJsonBlocks(text);
+    return new Convert(jsonBlocks, extractorsMap);
+  }
+
+  attachClickListener(container) {
+    if (!container) return;
+
+    container.addEventListener('click', (e) => {
+      const link = e.target.closest('a.rid-link');
+      if (link) {
+        e.preventDefault();
+        const targetId = link.dataset.target;
+        const targetEl = document.getElementById(targetId);
+        if (!targetEl) return;
+
+        container.querySelectorAll('.entry.highlight').forEach(el => el.classList.remove('highlight'));
+        targetEl.classList.add('highlight');
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+
+      const entryEl = e.target.closest('.entry');
+      if (!entryEl) return;
+
+      const rowEl = entryEl.closest('.entry-row');
+      if (rowEl) {
+        rowEl.classList.toggle('open');
+      }
+    });
+  }
+
+  run() {
+    return this.jsonBlocks.map((block) => {
+      const handler = this.extractors[block.class];
+      const extractorsResponse = typeof handler === 'function'
+        ? handler(block)
+        : (handler && typeof handler.extract === 'function' ? handler.extract(block) : Convert.escapeHtml(block.class));
+
+      const escapedRid = Convert.escapeHtml(block.rid);
+      const lineText = extractorsResponse
+        ? `${escapedRid}: ${extractorsResponse}`
+        : escapedRid;
+
+      return {
+        rid: block.rid,
+        json: block,
+        lineText,
+        html: `
+          <div class="entry-row">
+            <div class="entry" id="rid-${escapedRid}">${lineText}</div>
+            <pre class="json-panel">${Convert.escapeHtml(JSON.stringify(block, null, 2))}</pre>
+          </div>
+        `
+      };
+    });
+  }
+}
