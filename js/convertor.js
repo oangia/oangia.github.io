@@ -20,7 +20,7 @@ class Convertor {
   }
 
   static linkRid(id) {
-    const safeId = Convert.escapeHtml(id);
+    const safeId = Convertor.escapeHtml(id);
     return `<a class="rid-link" href="#rid-${safeId}" data-target="rid-${safeId}">${safeId}</a>`;
   }
 
@@ -34,7 +34,7 @@ class Convertor {
     while (i < lines.length && !lines[i].trim()) i++;
     if (i >= lines.length) return { value: null, nextIndex: i };
 
-    const firstIndent = Convert.getIndent(lines[i]);
+    const firstIndent = Convertor.getIndent(lines[i]);
     if (firstIndent < minIndent) return { value: null, nextIndex: i };
 
     const isArray = /^\s*-\s+/.test(lines[i]);
@@ -42,7 +42,7 @@ class Convertor {
       const arr = [];
       while (i < lines.length) {
         if (!lines[i].trim()) { i++; continue; }
-        const indent = Convert.getIndent(lines[i]);
+        const indent = Convertor.getIndent(lines[i]);
         if (indent < firstIndent) break;
         if (indent > firstIndent) { i++; continue; }
 
@@ -58,14 +58,14 @@ class Convertor {
         }
         while (i < lines.length) {
           if (!lines[i].trim()) { itemLines.push(lines[i]); i++; continue; }
-          const nextIndent = Convert.getIndent(lines[i]);
+          const nextIndent = Convertor.getIndent(lines[i]);
           if (nextIndent <= firstIndent) break;
           itemLines.push(lines[i]);
           i++;
         }
 
         if (itemLines.length) {
-          const parsedItem = Convert.parseYamlNode(itemLines, 0, 0);
+          const parsedItem = Convertor.parseYamlNode(itemLines, 0, 0);
           arr.push(parsedItem.value);
         } else {
           arr.push(null);
@@ -77,7 +77,7 @@ class Convertor {
     const obj = {};
     while (i < lines.length) {
       if (!lines[i].trim()) { i++; continue; }
-      const indent = Convert.getIndent(lines[i]);
+      const indent = Convertor.getIndent(lines[i]);
       if (indent < firstIndent) break;
       if (indent > firstIndent) { i++; continue; }
 
@@ -91,12 +91,12 @@ class Convertor {
       let nextNonEmpty = i;
       while (nextNonEmpty < lines.length && !lines[nextNonEmpty].trim()) nextNonEmpty++;
 
-      const hasChildren = nextNonEmpty < lines.length && Convert.getIndent(lines[nextNonEmpty]) > indent;
+      const hasChildren = nextNonEmpty < lines.length && Convertor.getIndent(lines[nextNonEmpty]) > indent;
 
       let fieldVal;
       if (hasChildren) {
-        const childIndent = Convert.getIndent(lines[nextNonEmpty]);
-        const childParsed = Convert.parseYamlNode(lines, nextNonEmpty, childIndent);
+        const childIndent = Convertor.getIndent(lines[nextNonEmpty]);
+        const childParsed = Convertor.parseYamlNode(lines, nextNonEmpty, childIndent);
         fieldVal = childParsed.value;
         i = childParsed.nextIndex;
       } else if (inlineVal === '[]') {
@@ -110,13 +110,13 @@ class Convertor {
           const colonIdx = part.indexOf(':');
           if (colonIdx !== -1) {
             const fk = part.slice(0, colonIdx).trim();
-            const fv = Convert.unquoteYaml(part.slice(colonIdx + 1));
+            const fv = Convertor.unquoteYaml(part.slice(colonIdx + 1));
             if (fk) flowObj[fk] = fv;
           }
         }
         fieldVal = flowObj;
       } else {
-        fieldVal = Convert.unquoteYaml(inlineVal);
+        fieldVal = Convertor.unquoteYaml(inlineVal);
       }
 
       if (Object.prototype.hasOwnProperty.call(obj, rawKey)) {
@@ -134,7 +134,7 @@ class Convertor {
 
   static sectionToJson(rid, rawClass, blockLines) {
     const cls = (rawClass || '').replace(/ScriptLine/g, '').trim();
-    const parsed = Convert.parseYamlNode(blockLines, 0, 0);
+    const parsed = Convertor.parseYamlNode(blockLines, 0, 0);
     const root = (parsed.value && typeof parsed.value === 'object' && !Array.isArray(parsed.value))
       ? parsed.value
       : {};
@@ -157,7 +157,7 @@ class Convertor {
 
     const flush = () => {
       if (currentRid !== null && currentClass !== null) {
-        blocks.push(Convert.sectionToJson(currentRid, currentClass, blockLines));
+        blocks.push(Convertor.sectionToJson(currentRid, currentClass, blockLines));
       }
     };
 
@@ -198,11 +198,11 @@ class Convertor {
   }
 
   static extractCondition(data) {
-    return Convert.readValueField(data.ConditionalExpression);
+    return Convertor.readValueField(data.ConditionalExpression);
   }
 
   static extractExpression(data) {
-    return Convert.readValueField(data.Expression);
+    return Convertor.readValueField(data.Expression);
   }
 
   static formatPathParts(path1, path2) {
@@ -215,22 +215,22 @@ class Convertor {
   static extractNameValuePath(containerObj) {
     if (!containerObj || typeof containerObj !== 'object') return '';
 
-    const path1 = Convert.readValueField(containerObj.name);
+    const path1 = Convertor.readValueField(containerObj.name);
 
     let path2 = '';
     if (Array.isArray(containerObj.value)) {
       for (const candidate of containerObj.value) {
-        const v = Convert.readValueField(candidate);
+        const v = Convertor.readValueField(candidate);
         if (v) {
           path2 = v;
           break;
         }
       }
     } else {
-      path2 = Convert.readValueField(containerObj.value);
+      path2 = Convertor.readValueField(containerObj.value);
     }
 
-    return Convert.formatPathParts(path1, path2);
+    return Convertor.formatPathParts(path1, path2);
   }
 
   static extractPathField(pathField) {
@@ -240,11 +240,11 @@ class Convertor {
     const pathVal = pathField.value;
     if (!pathVal || typeof pathVal !== 'object') return '';
 
-    return Convert.extractNameValuePath(pathVal);
+    return Convertor.extractNameValuePath(pathVal);
   }
 
   static extractGotoPath(data) {
-    return Convert.extractPathField(data.Path);
+    return Convertor.extractPathField(data.Path);
   }
 
   static extractScenePath(data) {
@@ -256,21 +256,21 @@ class Convertor {
       ? target.value
       : target;
 
-    return Convert.extractNameValuePath(holder);
+    return Convertor.extractNameValuePath(holder);
   }
 
   static formatJump(entry, keyword) {
-    const cond = Convert.extractCondition(entry.data);
-    const path = Convert.extractGotoPath(entry.data);
-    if (cond && path) return Convert.escapeHtml(`if ${cond} then ${keyword} ${path}`);
-    if (cond) return Convert.escapeHtml(`if ${cond}`);
-    if (path) return Convert.escapeHtml(`${keyword} ${path}`);
+    const cond = Convertor.extractCondition(entry.data);
+    const path = Convertor.extractGotoPath(entry.data);
+    if (cond && path) return Convertor.escapeHtml(`if ${cond} then ${keyword} ${path}`);
+    if (cond) return Convertor.escapeHtml(`if ${cond}`);
+    if (path) return Convertor.escapeHtml(`${keyword} ${path}`);
     return '';
   }
 
   static async fromFile(file, extractorsMap = {}) {
     const text = await file.text();
-    const jsonBlocks = Convert.parseAssetToJsonBlocks(text);
+    const jsonBlocks = Convertor.parseAssetToJsonBlocks(text);
     return new Convert(jsonBlocks, extractorsMap);
   }
 
@@ -306,9 +306,9 @@ class Convertor {
       const handler = this.extractors[block.class];
       const extractorsResponse = typeof handler === 'function'
         ? handler(block)
-        : (handler && typeof handler.extract === 'function' ? handler.extract(block) : Convert.escapeHtml(block.class));
+        : (handler && typeof handler.extract === 'function' ? handler.extract(block) : Convertor.escapeHtml(block.class));
 
-      const escapedRid = Convert.escapeHtml(block.rid);
+      const escapedRid = Convertor.escapeHtml(block.rid);
       const lineText = extractorsResponse
         ? `${escapedRid}: ${extractorsResponse}`
         : escapedRid;
@@ -320,7 +320,7 @@ class Convertor {
         html: `
           <div class="entry-row">
             <div class="entry" id="rid-${escapedRid}">${lineText}</div>
-            <pre class="json-panel">${Convert.escapeHtml(JSON.stringify(block, null, 2))}</pre>
+            <pre class="json-panel">${Convertor.escapeHtml(JSON.stringify(block, null, 2))}</pre>
           </div>
         `
       };
