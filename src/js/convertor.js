@@ -296,6 +296,25 @@ class Convertor {
         return;
       }
 
+      const ridCell = e.target.closest('tr.entry-row > td.col-rid');
+      if (ridCell) {
+        const rowEl = ridCell.closest('tr.entry-row');
+        const backTargetId = rowEl?.dataset.backTarget;
+        if (backTargetId) {
+          e.preventDefault();
+          e.stopPropagation();
+
+          const selector = `tr.entry-row#${CSS.escape(backTargetId)}`;
+          const backEl = container.querySelector(selector) || document.getElementById(backTargetId);
+          if (!backEl) return;
+
+          container.querySelectorAll('tr.entry-row.highlight').forEach(el => el.classList.remove('highlight'));
+          backEl.classList.add('highlight');
+          backEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+      }
+
       if (e.target.closest('tr.json-row')) return;
 
       const rowEl = e.target.closest('tr.entry-row');
@@ -310,15 +329,146 @@ class Convertor {
 
   run() {
     let currentLabel = '';
+    let currentLabelBlock = null;
+    let indentDepth = 0;
+    let inLabelScope = false;
+    const blockByRid = new Map();
+    const collapsibleClasses = new Set(['Command', 'GenericText', 'Comment', 'Empty']);
 
-    return this.jsonBlocks.map((block) => {
+    // Initialize clean meta on every block and index by RID
+    for (const block of this.jsonBlocks) {
+      block.meta = {};
+      const rid = String(block.rid ?? '').trim();
+      if (rid && !blockByRid.has(rid)) {
+        blockByRid.set(rid, block);
+      }
+    }
+
+    // Pass 1: track Labels, collapse consecutive Command / GenericText / Comment / Empty runs
+    // onto the preceding Label, and map target RIDs + range anchors
+    let i = 0;
+    while (i < this.jsonBlocks.length) {
+      const block = this.jsonBlocks[i];
+
       if (block.class === 'Label') {
         const text = String(block.data?.labelText ?? '').trim();
         currentLabel = text || '(unnamed)';
+        currentLabelBlock = block;
+        currentLabelBlock.meta.labelText = currentLabel;
+        if (!Array.isArray(currentLabelBlock.meta.commandRanges)) {
+          currentLabelBlock.meta.commandRanges = [];
+        }
+        i += 1;
+        continue;
       }
 
-      const hasHandler = Object.prototype.hasOwnProperty.call(this.extractors, block.class);
-      const handler = hasHandler ? this.extractors[block.class] : null;
+      if (collapsibleClasses.has(block.class)) {
+        const runIds = [];
+        const backTargetId = currentLabelBlock ? `rid-${currentLabelBlock.rid}` : `rid-${block.rid}`;
+
+        while (i < this.jsonBlocks.length && collapsibleClasses.has(this.jsonBlocks[i].class)) {
+          const curBlock = this.jsonBlocks[i];
+
+          if (curBlock.class === 'Command') {
+            const targetId = curBlock.data?.command && typeof curBlock.data.command === 'object'
+              ? String(curBlock.data.command.id ?? '').trim()
+              : '';
+
+            if (targetId) {
+              runIds.push(targetId);
+              const targetBlock = blockByRid.get(targetId);
+              if (targetBlock) {
+                if (currentLabel && !targetBlock.meta.label) {
+                  targetBlock.meta.label = currentLabel;
+                }
+                if (!targetBlock.meta.backTarget) {
+                  targetBlock.meta.backTarget = backTargetId;
+                }
+              }
+            }
+          }
+
+          if (currentLabelBlock) {
+            curBlock.meta.collapsed = true;
+          }
+          i += 1;
+        }
+
+        if (currentLabelBlock) {
+          const anchorInfo = {
+            rid: currentLabelBlock.rid,
+            label: currentLabel,
+            sourceBlock: currentLabelBlock
+          };
+
+          if (runIds.length) {
+            const startRid = runIds[0];
+            const endRid = runIds[runIds.length - 1];
+
+            currentLabelBlock.meta.commandRanges.push({
+              start: startRid,
+              end: endRid,
+              label: currentLabel,
+              labelRid: currentLabelBlock.rid
+            });
+
+            const firstTargetBlock = blockByRid.get(startRid);
+            if (firstTargetBlock && !firstTargetBlock.meta.rangeAnchor) {
+              firstTargetBlock.meta.rangeAnchor = anchorInfo;
+            }
+          } else {
+            // No Command IDs in this collapsed run (e.g. GenericText / Comment / Empty):
+            // anchor before the next non-collapsible block if one exists
+            let nextIdx = i;
+            while (
+              nextIdx < this.jsonBlocks.length &&
+              (this.jsonBlocks[nextIdx].meta.collapsed || this.jsonBlocks[nextIdx].class === 'Label')
+            ) {
+              nextIdx += 1;
+            }
+            const nextBlock = this.jsonBlocks[nextIdx];
+            if (nextBlock && !nextBlock.meta.rangeAnchor) {
+              nextBlock.meta.rangeAnchor = anchorInfo;
+            }
+          }
+        }
+        continue;
+      }
+
+      i += 1;
+    }
+
+    // Pass 2: compute indentation metadata and render non-collapsed rows from block.meta
+    const rows = [];
+
+    for (const block of this.jsonBlocks) {
+      const cls = block.class;
+
+      if (block.meta.label || block.meta.rangeAnchor) {
+        inLabelScope = true;
+      }
+
+      if (cls === 'Return') {
+        inLabelScope = false;
+      }
+
+      if (cls === 'EndIf' || cls === 'ElseIf' || cls === 'Else') {
+        indentDepth = Math.max(0, indentDepth - 1);
+      }
+
+      block.meta.indentDepth = indentDepth;
+      block.meta.labelIndented = inLabelScope;
+
+      if (cls === 'BeginIf' || cls === 'ElseIf' || cls === 'Else') {
+        indentDepth += 1;
+      }
+
+      if (block.meta.collapsed) {
+        continue;
+      }
+
+      const hasHandler = Object.prototype.hasOwnProperty.call(this.extractors, cls);
+      const handler = hasHandler ? this.extractors[cls] : null;
 
       let extractorsResponse = '';
       if (typeof handler === 'function') {
@@ -326,22 +476,75 @@ class Convertor {
       } else if (handler && typeof handler.extract === 'function') {
         extractorsResponse = handler.extract(block);
       } else if (!hasHandler) {
-        extractorsResponse = Convertor.escapeHtml(block.class);
+        extractorsResponse = Convertor.escapeHtml(cls);
       }
 
-      const escapedRid = Convertor.escapeHtml(block.rid);
-      const labelTag = block.class !== 'Label' && currentLabel
-        ? ` <span class="text-[#e6d68a] text-[12px]">[${Convertor.escapeHtml(currentLabel)}]</span>`
-        : '';
-      const responseHtml = `${extractorsResponse || ''}${labelTag}`;
+      const assignedLabel = block.meta.label || '';
+      const backTargetRid = block.meta.backTarget || '';
+      const targetIndentSpaces = block.meta.labelIndented ? '  ' : '';
+      const lineIndentDepth = block.meta.indentDepth || 0;
 
-      return {
+      const escapedRid = Convertor.escapeHtml(block.rid);
+      const escapedBackTarget = Convertor.escapeHtml(backTargetRid);
+
+      const rangeParts = Array.isArray(block.meta.commandRanges)
+        ? block.meta.commandRanges.map(({ start, end }) => (
+            start === end
+              ? `[${Convertor.linkRid(start)}]`
+              : `[${Convertor.linkRid(start)} - ${Convertor.linkRid(end)}]`
+          ))
+        : [];
+      const rangeSuffix = rangeParts.length
+        ? ` <span class="text-[#94a3b8]">${rangeParts.join(' ')}</span>`
+        : '';
+
+      const spaces = `${targetIndentSpaces}${'  '.repeat(lineIndentDepth)}`;
+      const baseContent = `${extractorsResponse || ''}${rangeSuffix}`;
+      const responseHtml = baseContent
+        ? `${spaces}${baseContent.replace(/\n/g, `\n${spaces}`)}`
+        : '';
+
+      const backAttr = backTargetRid ? ` data-back-target="${escapedBackTarget}"` : '';
+
+      if (block.meta.rangeAnchor) {
+        const anchorRid = String(block.meta.rangeAnchor.rid ?? '').trim();
+        const anchorLabel = String(block.meta.rangeAnchor.label ?? '').trim();
+        const escapedAnchorRid = Convertor.escapeHtml(anchorRid);
+        const anchorHtml = `<span class="text-[#38bdf8] font-semibold">Class</span> <span class="text-[#f5d0fe] font-semibold">${Convertor.escapeHtml(anchorLabel)}</span>`;
+        const anchorJson = Convertor.escapeHtml(
+          JSON.stringify(block.meta.rangeAnchor.sourceBlock ?? {}, null, 2)
+        );
+
+        rows.push({
+          rid: anchorRid,
+          label: anchorLabel,
+          backTarget: '',
+          meta: block.meta.rangeAnchor.sourceBlock?.meta || {},
+          json: block.meta.rangeAnchor.sourceBlock || null,
+          response: `Class ${anchorLabel}`,
+          html: `
+            <tr class="entry-row" id="rid-${escapedAnchorRid}">
+              <td class="col-rid">${escapedAnchorRid}</td>
+              <td class="col-res">${anchorHtml}</td>
+            </tr>
+            <tr class="json-row">
+              <td class="json-cell" colspan="2">
+                <pre class="json-panel">${anchorJson}</pre>
+              </td>
+            </tr>
+          `
+        });
+      }
+
+      rows.push({
         rid: block.rid,
-        label: currentLabel,
+        label: assignedLabel,
+        backTarget: backTargetRid,
+        meta: block.meta,
         json: block,
         response: extractorsResponse,
         html: `
-          <tr class="entry-row" id="rid-${escapedRid}">
+          <tr class="entry-row" id="rid-${escapedRid}"${backAttr}>
             <td class="col-rid">${escapedRid}</td>
             <td class="col-res">${responseHtml}</td>
           </tr>
@@ -351,7 +554,9 @@ class Convertor {
             </td>
           </tr>
         `
-      };
-    });
+      });
+    }
+
+    return rows;
   }
 }
