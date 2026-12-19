@@ -67,3 +67,123 @@ function parseUnityYamlText(text, extraIds = []) {
     }
   }
 }
+
+class RidEntity {
+  constructor(obj, rawList) {
+    Object.assign(this, obj);
+    this.meta = {
+        className: this.type.class,
+        Text: this._getValue('Text'),
+        Path: this._getPath('Path'),
+        GotoPath: this._getPath('GotoPath'),
+        GosubPath: this._getPath('GosubPath'),
+        Background: this._getPath('AppearanceAndTransition'),
+        OnSelected: this._getOnSelected(),
+        Conditional: this._getValue('ConditionalExpression'),
+        Expression: this._getValue('Expression'),
+        ChoiceSummary: this._getValue('ChoiceSummary')
+    };
+    this.meta.isLabel = this._isLabel();
+    if (this.data.command?.id) {
+      this.meta.ref = rawList[this.data.command.id];
+    }
+    
+  }
+  
+  _isLabel() {
+    return [
+      'CommandScriptLine',
+      'GenericTextScriptLine',
+      'CommentScriptLine',
+      'EmptyScriptLine',
+    ].includes(this.meta.className);
+  }
+  
+  _getOnSelected() {
+    const staticVal = this.data?.OnSelected?.value?.[0]?.value?.trim() || '';
+    const dynamicVal = this.data?.OnSelected?.dynamicValue?.ValueText?.trim() || '';
+    return staticVal || dynamicVal;
+  }
+  
+  _getValue(attribute) {
+    if (!this.data?.[attribute]) return '';
+    const staticVal = this.data[attribute]?.value || '';
+    const dynamicVal = this.data[attribute]?.dynamicValue?.ValueText?.trim() || '';
+    return staticVal || dynamicVal;
+  }
+  
+  _getPath(attribute) {
+      const entry = this.data?.[attribute];
+      if (!entry) return '';
+
+      const dynamic = entry.dynamicValue?.ValueText?.trim();
+      if (dynamic) return dynamic;
+
+      const path1 = entry.value?.name?.value?.trim() || '';
+      const path2 = entry.value?.value?.value?.trim() || '';
+      if (!path1 && !path2) return '';
+
+      const prefix = path1 || this.data.playbackSpot?.scriptName || '';
+      return [prefix, path2].filter(Boolean).join('.');
+    }
+}
+class Rid extends RidEntity {
+  constructor(obj) {
+    super(obj);
+  } 
+
+  log() {
+    if (this.meta.isLabel) return;
+    let logs = [this.rid, this.data?.playbackSpot?.scriptName, this.meta.className];
+    switch (this.meta.className) {
+      case 'SetCustomVariable':
+        logs.push(`if ${this.meta.Conditional || 'true'} then ${this.meta.Expression}`);
+        break;
+      case 'ModifyBackground':
+        logs.push(`${this.meta.Background}`);
+        break;
+      case 'AddChoice':
+        logs.push(`if ${this.meta.Conditional || 'true'} then ${this.meta.ChoiceSummary} then ${this.meta.OnSelected} ${this.meta.GotoPath} ${this.meta.GosubPath}`);
+        break;
+    }
+    logs.push(this);
+    console.log(...logs);
+  }
+
+  setBackground() {
+    const vars = loadSavedVars(VARS_STORAGE_KEY);
+    bgEl.src = `/tomieWGM_Data/Resources/Backgrounds/MainBackground/${this.meta.Background.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '').split('.')[0]}.jpg`;
+  }
+
+  async wait() {
+    console.log('SkipInput USE: waiting for mouse click');
+    return new Promise((resolve) => {
+      const onClick = (e) => {
+        if (e.target.closest('button, a, input, select, textarea, #title-ui-layer, #new-game-overlay, #vars-panel, #choices-panel')) return;
+        document.removeEventListener('click', onClick);
+        resolve();
+      };
+      document.addEventListener('click', onClick);
+    });
+  }
+
+  print() {
+    const text = this.meta.Text;
+    if (!text) return;
+    tipTextEl.insertAdjacentHTML('beforeend', String(text ?? '')
+      .replace(/<color=([^>]+)>/gi, '<span style="color:$1">')
+      .replace(/<\/color>/gi, '</span>'));
+    tipPanelEl.classList.remove('hidden');
+  }
+
+  lineBreak() {
+    tipPanelEl.classList.remove('hidden');
+    tipTextEl.insertAdjacentHTML('beforeend', '<br>');
+  }
+
+  hidePrinter() {
+    tipTextEl.innerHTML = '';
+    tipPanelEl.classList.add('hidden');
+    console.log('HidePrinter USE');
+  }
+}
