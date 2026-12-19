@@ -130,8 +130,8 @@ class RidEntity {
     }
 }
 class Rid extends RidEntity {
-  constructor(obj) {
-    super(obj);
+  constructor(obj, rawList) {
+    super(obj, rawList);
   } 
 
   log() {
