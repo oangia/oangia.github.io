@@ -87,7 +87,9 @@ class RidEntity {
     if (this.data.command?.id) {
       this.meta.ref = rawList[this.data.command.id];
     }
-    
+    if (Array.isArray(this.data.inlinedCommands)) {
+      this.meta.refs = this.data.inlinedCommands.map((cmd) => rawList?.[cmd?.id]).filter(Boolean) : [];
+    }
   }
   
   _isLabel() {
