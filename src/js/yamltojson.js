@@ -67,9 +67,3 @@ function parseUnityYamlText(text, extraIds = []) {
     }
   }
 }
-
-async function parseUnityYamlFile(file, extraIds = []) {
-  if (!file) return [];
-  const text = await file.text();
-  return parseUnityYamlText(text, extraIds);
-}
