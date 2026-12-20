@@ -101,6 +101,8 @@ class Rid extends RidEntity {
           Expression: this._getValue('Expression'),
           ChoiceSummary: this._getValue('ChoiceSummary')
       };
+    } else {
+      this.data = JSON.stringify(this.data);
     }
     this.type = JSON.stringify(this.type);
   }
@@ -150,13 +152,16 @@ class Rid extends RidEntity {
     logs.push(this);
     console.log(...logs);
   }
+}
 
-  setBackground() {
+class Helper {
+  static SetBackground(Background) {
     const vars = loadSavedVars(VARS_STORAGE_KEY);
-    bgEl.src = `/tomieWGM_Data/Resources/Backgrounds/MainBackground/${this.meta.Background.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '').split('.')[0]}.jpg`;
+    const bg = Background.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '').split('.')[0]
+    bgEl.src = `/tomieWGM_Data/Resources/Backgrounds/MainBackground/${bg}.jpg`;
   }
 
-  async wait() {
+  static async Wait() {
     console.log('SkipInput USE: waiting for mouse click');
     return new Promise((resolve) => {
       const onClick = (e) => {
@@ -168,23 +173,20 @@ class Rid extends RidEntity {
     });
   }
 
-  print() {
-    const text = this.meta.Text;
-    if (!text) return;
-    tipTextEl.insertAdjacentHTML('beforeend', String(text ?? '')
+  static Print(Text) {
+    tipTextEl.insertAdjacentHTML('beforeend', String(Text ?? '')
       .replace(/<color=([^>]+)>/gi, '<span style="color:$1">')
       .replace(/<\/color>/gi, '</span>'));
     tipPanelEl.classList.remove('hidden');
   }
 
-  lineBreak() {
+  static LineBreak() {
     tipPanelEl.classList.remove('hidden');
     tipTextEl.insertAdjacentHTML('beforeend', '<br>');
   }
 
-  hidePrinter() {
+  static HidePrinter() {
     tipTextEl.innerHTML = '';
     tipPanelEl.classList.add('hidden');
-    console.log('HidePrinter USE');
   }
 }
