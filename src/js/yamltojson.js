@@ -71,8 +71,10 @@ function parseUnityYamlText(text, extraIds = []) {
 class RidEntity {
   constructor(obj, rawList) {
     Object.assign(this, obj);
-    this.meta.className = this.type.class;
-    this.meta.isScriptLine = this._isScriptLine();
+    this.meta = {
+      className: this.type.class,
+      isScriptLine: this._isScriptLine()
+    };
     
     if (this.data.command?.id) {
       this.meta.ref = rawList[this.data.command.id];
@@ -95,7 +97,6 @@ class RidEntity {
           ChoiceSummary: this._getValue('ChoiceSummary')
       };
     }
-    this.meta.isLabel = this._isLabel();
   }
 
   _isScriptLine() {
