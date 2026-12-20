@@ -68,7 +68,7 @@ function parseUnityYamlText(text, extraIds = []) {
   }
 }
 
-class RidEntity {
+class Rid extends RidEntity {
   constructor(obj, rawList) {
     Object.assign(this, obj);
     this.meta = {
@@ -132,11 +132,6 @@ class RidEntity {
       const prefix = path1 || this.data.playbackSpot?.scriptName || '';
       return [prefix, path2].filter(Boolean).join('.');
     }
-}
-class Rid extends RidEntity {
-  constructor(obj, rawList) {
-    super(obj, rawList);
-  } 
 
   log() {
     if (this.meta.isLabel) return;
