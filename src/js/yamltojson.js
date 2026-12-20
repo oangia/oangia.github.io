@@ -102,7 +102,7 @@ class RidEntity {
           ChoiceSummary: this._getValue('ChoiceSummary')
       };
     }
-    this.type = JSON.stringity(this.type);
+    this.type = JSON.stringify(this.type);
   }
   
   _getOnSelected() {
