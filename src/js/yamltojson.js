@@ -68,7 +68,7 @@ function parseUnityYamlText(text, extraIds = []) {
   }
 }
 
-class Rid extends RidEntity {
+class Rid {
   constructor(obj, rawList) {
     Object.assign(this, obj);
     this.meta = {
