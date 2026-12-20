@@ -84,6 +84,7 @@ class RidEntity {
         ChoiceSummary: this._getValue('ChoiceSummary')
     };
     this.meta.isLabel = this._isLabel();
+    this.meta.isScriptLine = this._isScriptLine();
     if (this.data.command?.id) {
       this.meta.ref = rawList[this.data.command.id];
     }
@@ -91,7 +92,15 @@ class RidEntity {
       this.meta.refs = this.data.inlinedCommands.map((cmd) => rawList?.[cmd?.id]).filter(Boolean);
     }
   }
-  
+
+  _isScriptLine() {
+    return [
+      'CommandScriptLine',
+      'GenericTextScriptLine',
+      'CommentScriptLine',
+      'EmptyScriptLine',
+    ].includes(this.meta.className);
+  }
   _isLabel() {
     return [
       'CommandScriptLine',
