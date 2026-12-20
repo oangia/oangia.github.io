@@ -73,7 +73,12 @@ class RidEntity {
     Object.assign(this, obj);
     this.meta = {
       className: this.type.class,
-      isScriptLine: this._isScriptLine()
+      isScriptLine: [
+        'CommandScriptLine',
+        'GenericTextScriptLine',
+        'CommentScriptLine',
+        'EmptyScriptLine',
+      ].includes(this.type.class)
     };
     
     if (this.data.command?.id) {
@@ -97,23 +102,6 @@ class RidEntity {
           ChoiceSummary: this._getValue('ChoiceSummary')
       };
     }
-  }
-
-  _isScriptLine() {
-    return [
-      'CommandScriptLine',
-      'GenericTextScriptLine',
-      'CommentScriptLine',
-      'EmptyScriptLine',
-    ].includes(this.meta.className);
-  }
-  _isLabel() {
-    return [
-      'CommandScriptLine',
-      'GenericTextScriptLine',
-      'CommentScriptLine',
-      'EmptyScriptLine',
-    ].includes(this.meta.className);
   }
   
   _getOnSelected() {
