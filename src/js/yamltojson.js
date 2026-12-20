@@ -83,7 +83,7 @@ class RidEntity {
       this.meta.refs = this.data.inlinedCommands.map((cmd) => rawList?.[cmd?.id]).filter(Boolean);
     }
 
-    if (!this.isScriptLine) {
+    if (!this.meta.isScriptLine) {
       this.meta = {
           ...this.meta,
           Text: this._getValue('Text'),
