@@ -71,26 +71,31 @@ function parseUnityYamlText(text, extraIds = []) {
 class RidEntity {
   constructor(obj, rawList) {
     Object.assign(this, obj);
-    this.meta = {
-        className: this.type.class,
-        Text: this._getValue('Text'),
-        Path: this._getPath('Path'),
-        GotoPath: this._getPath('GotoPath'),
-        GosubPath: this._getPath('GosubPath'),
-        Background: this._getPath('AppearanceAndTransition'),
-        OnSelected: this._getOnSelected(),
-        Conditional: this._getValue('ConditionalExpression'),
-        Expression: this._getValue('Expression'),
-        ChoiceSummary: this._getValue('ChoiceSummary')
-    };
-    this.meta.isLabel = this._isLabel();
+    this.meta.className = this.type.class;
     this.meta.isScriptLine = this._isScriptLine();
+    
     if (this.data.command?.id) {
       this.meta.ref = rawList[this.data.command.id];
     }
     if (Array.isArray(this.data.inlinedCommands)) {
       this.meta.refs = this.data.inlinedCommands.map((cmd) => rawList?.[cmd?.id]).filter(Boolean);
     }
+
+    if (!this.isScriptLine) {
+      this.meta = {
+          ...this.meta,
+          Text: this._getValue('Text'),
+          Path: this._getPath('Path'),
+          GotoPath: this._getPath('GotoPath'),
+          GosubPath: this._getPath('GosubPath'),
+          Background: this._getPath('AppearanceAndTransition'),
+          OnSelected: this._getOnSelected(),
+          Conditional: this._getValue('ConditionalExpression'),
+          Expression: this._getValue('Expression'),
+          ChoiceSummary: this._getValue('ChoiceSummary')
+      };
+    }
+    this.meta.isLabel = this._isLabel();
   }
 
   _isScriptLine() {
