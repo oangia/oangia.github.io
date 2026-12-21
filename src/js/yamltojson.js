@@ -91,6 +91,7 @@ class Rid {
     if (!this.meta.isScriptLine) {
       this.meta = {
           ...this.meta,
+          AuthorId: this._getValue('AuthorId'),
           Text: this._getValue('Text'),
           Path: this._getPath('Path'),
           GotoPath: this._getPath('GotoPath'),
