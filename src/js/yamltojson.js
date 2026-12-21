@@ -101,7 +101,7 @@ class Rid {
           Conditional: this._getValue('ConditionalExpression'),
           Expression: this._getValue('Expression'),
           ChoiceSummary: this._getValue('ChoiceSummary'),
-          BgmPath: this.getValue('BgmPath')
+          BgmPath: this._getValue('BgmPath')
       };
     } else {
       this.data = JSON.stringify(this.data);
