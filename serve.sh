@@ -13,3 +13,4 @@ EOF
 systemctl --user daemon-reload
 systemctl --user reset-failed pyhttp.service
 systemctl --user enable --now pyhttp.service
+systemctl --user status pyhttp.service
