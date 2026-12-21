@@ -100,12 +100,21 @@ class Rid {
           Conditional: this._getValue('ConditionalExpression'),
           Expression: this._getValue('Expression'),
           ChoiceSummary: this._getValue('ChoiceSummary'),
-          BgmPath: this._getValue('BgmPath')
+          BgmPath: this._getValue('BgmPath'),
+          IdAndAppearance: this._getPath('IdAndAppearance'),
+          ScenePosition: this._getPossition('ScenePosition'),
+          Transition: this._getValue('Transition'),
+          Duration: this._getValue('Duration')
       };
     } else {
       this.data = JSON.stringify(this.data);
     }
     this.type = JSON.stringify(this.type);
+  }
+
+  _getPossition(attribute) {
+    if (!this.data?.[attribute]) return '';
+    return this.data[attribute].value.map((v) => v.value);
   }
   
   _getOnSelected() {
