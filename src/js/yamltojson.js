@@ -76,7 +76,6 @@ class Rid {
       isScriptLine: [
         'CommandScriptLine',
         'GenericTextScriptLine',
-        'CommentScriptLine',
         'EmptyScriptLine',
       ].includes(this.type.class)
     };
