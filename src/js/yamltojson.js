@@ -171,7 +171,7 @@ class Helper {
     bgEl.src = `/tomieWGM_Data/Resources/Backgrounds/MainBackground/${bg}.jpg`;
   }
 
-  static async Wait() {
+  static async Stop() {
     console.log('SkipInput USE: waiting for mouse click');
     return new Promise((resolve) => {
       const onClick = (e) => {
