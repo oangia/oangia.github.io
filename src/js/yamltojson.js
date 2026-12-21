@@ -100,7 +100,8 @@ class Rid {
           OnSelected: this._getOnSelected(),
           Conditional: this._getValue('ConditionalExpression'),
           Expression: this._getValue('Expression'),
-          ChoiceSummary: this._getValue('ChoiceSummary')
+          ChoiceSummary: this._getValue('ChoiceSummary'),
+          BgmPath: this.getValue('BgmPath')
       };
     } else {
       this.data = JSON.stringify(this.data);
