@@ -167,7 +167,8 @@ class Rid {
 class Helper {
   static SetBackground(Background) {
     const vars = CustomVars.load();
-    const bg = Background.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '').split('.')[0]
+    const bg = Background.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '').split('.')[0];
+    console.log(Background, bg);
     bgEl.src = `/tomieWGM_Data/Resources/Backgrounds/MainBackground/${bg}.jpg`;
   }
 
