@@ -82,10 +82,10 @@ class Rid {
     };
     
     if (this.data.command?.id) {
-      this.meta.ref = rawList[this.data.command.id];
+      this.meta.ref = new Rid(rawList[this.data.command.id]);
     }
     if (Array.isArray(this.data.inlinedCommands)) {
-      this.meta.refs = this.data.inlinedCommands.map((cmd) => rawList?.[cmd?.id]).filter(Boolean);
+      this.meta.refs = this.data.inlinedCommands.map((cmd) => new Rid(rawList?.[cmd?.id])).filter(Boolean);
     }
 
     if (!this.meta.isScriptLine) {
