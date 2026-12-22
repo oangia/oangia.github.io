@@ -109,8 +109,6 @@ class Rid {
           Duration: this._getValue('Duration'),
           WaitMode: this._getValue('WaitMode')
       };
-    } else {
-      this.data = JSON.stringify(this.data);
     }
     this.type = JSON.stringify(this.type);
   }
