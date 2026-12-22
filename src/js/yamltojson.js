@@ -104,7 +104,8 @@ class Rid {
           IdAndAppearance: this._getPath('IdAndAppearance'),
           ScenePosition: this._getPossition('ScenePosition'),
           Transition: this._getValue('Transition'),
-          Duration: this._getValue('Duration')
+          Duration: this._getValue('Duration'),
+          WaitMode: this._getValue('WaitMode')
       };
     } else {
       this.data = JSON.stringify(this.data);
