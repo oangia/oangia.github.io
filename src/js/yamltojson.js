@@ -208,3 +208,15 @@ class Helper {
     tipPanelEl.classList.add('hidden');
   }
 }
+async function loadFromUrl(url) {
+    const res = await fetch(url);
+    if (!res.ok) {
+      throw new Error(`Failed to load url "${url}" (${res.status})`);
+    }
+    const rawList = (await parseUnityYamlText(await res.text()))[0].MonoBehaviour.references.RefIds;
+    return rawList.map((rid) => new Rid(rid, rawList));
+}
+async function loadFromFile(file) {
+  const rawList = (await parseUnityYamlText(await file.text()))?.[0]?.MonoBehaviour?.references?.RefIds ?? [];
+  return rawList.map((item) => new Rid(item, rawList));
+}
