@@ -74,6 +74,8 @@ class Rid {
     this.meta = {
       className: this.type.class,
       isScriptLine: [
+        'LabelScriptLine',
+        'CommentScriptLine',
         'CommandScriptLine',
         'GenericTextScriptLine',
         'EmptyScriptLine',
@@ -221,11 +223,23 @@ class ScriptLoader {
       throw new Error(`Failed to load url "${url}" (${res.status})`);
     }
     const rawList = (await parseUnityYamlText(await res.text()))[0].MonoBehaviour.references.RefIds;
-    return rawList.map((rid) => new Rid(rid, rawList));
+    const result = [];
+    for (const rid of rawList) {
+      const newRid = new Rid(rid, rawList);
+      if (!newRid.meta.isScriptLine) break;
+      result.push(newRid);
+    }
+    return result;
   }
   static async loadFromFile(file) {
     const rawList = (await parseUnityYamlText(await file.text()))?.[0]?.MonoBehaviour?.references?.RefIds ?? [];
-    return rawList.map((item) => new Rid(item, rawList));
+    const result = [];
+    for (const rid of rawList) {
+      const newRid = new Rid(rid, rawList);
+      if (!newRid.meta.isScriptLine) break;
+      result.push(newRid);
+    }
+    return result;
   }
 }
 
