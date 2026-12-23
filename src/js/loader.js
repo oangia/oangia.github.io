@@ -93,9 +93,8 @@ function parseUnityYamlText(text, extraIds = []) {
 }
 
 class UILoader {
-  static async loadFromUrl(url, { basePath = typeof BasePath !== 'undefined' ? BasePath : '', extraIds = [] } = {}) {
-    const resolvedUrl = url.includes('://') || url.startsWith('/') ? url : `${basePath}${url}`;
-    const res = await fetch(resolvedUrl);
+  static async loadFromUrl(url) {
+    const res = await fetch(url);
     if (!res.ok) {
       throw new Error(`Failed to load prefab "${resolvedUrl}" (${res.status})`);
     }
