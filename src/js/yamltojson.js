@@ -177,7 +177,7 @@ class Helper {
       .replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '')
       .split('.')[0];
     if (!bg) return;
-
+    console.log(bg);
     document.body.style.backgroundImage = `url("/tomieWGM_Data/Resources/Backgrounds/MainBackground/${bg}.jpg")`;
     document.body.style.backgroundSize = 'cover';
     document.body.style.backgroundPosition = 'center';
