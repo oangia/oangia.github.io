@@ -98,7 +98,7 @@ class Rid {
           GotoPath: this._getPath('GotoPath'),
           GosubPath: this._getPath('GosubPath'),
           Background: this._getPath('AppearanceAndTransition'),
-          OnSelected: this._getOnSelected(),
+          OnSelected: this._getArray('OnSelected'),
           Conditional: this._getValue('ConditionalExpression'),
           Expression: this._getValue('Expression'),
           ChoiceSummary: this._getValue('ChoiceSummary'),
@@ -117,14 +117,13 @@ class Rid {
     if (!this.data?.[attribute]) return '';
     return this.data[attribute].value.map((v) => v.value);
   }
-  
-  _getOnSelected() {
+
+  _getArray(attribute) {
+    if (!this.data?.[attribute]) return [];
     const staticVal = []
-    for (const v of this.data?.OnSelected?.value || []) {
+    for (const v of this.data[attribute]?.value || []) {
       if (v.value != '') staticVal.push(v.value);
     }
-    const dynamicVal = this.data?.OnSelected?.dynamicValue?.ValueText?.trim() || '';
-    if (dynamicVal != '') staticVal.push(dynamicVal);
     return staticVal;
   }
   
