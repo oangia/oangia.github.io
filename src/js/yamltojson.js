@@ -130,8 +130,8 @@ class Rid {
   
   _getValue(attribute) {
     if (!this.data?.[attribute]) return '';
-    const staticVal = this.data[attribute]?.value;
-    const dynamicVal = this.data[attribute]?.dynamicValue?.ValueText;
+    const staticVal = this.data[attribute]?.value ?? '';
+    const dynamicVal = this.data[attribute]?.dynamicValue?.ValueText ?? '';
     return staticVal || dynamicVal;
   }
   
@@ -139,11 +139,11 @@ class Rid {
       const entry = this.data?.[attribute];
       if (!entry) return '';
 
-      const dynamic = entry.dynamicValue?.ValueText?.trim();
+      const dynamic = entry.dynamicValue?.ValueText ?? '';
       if (dynamic) return dynamic;
 
-      const path1 = entry.value?.name?.value?.trim() || '';
-      const path2 = entry.value?.value?.value?.trim() || '';
+      const path1 = entry.value?.name?.value ?? '';
+      const path2 = entry.value?.value?.value ?? '';
       if (!path1 && !path2) return '';
 
       const prefix = path1 || this.data.playbackSpot?.scriptName || '';
