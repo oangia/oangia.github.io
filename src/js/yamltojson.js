@@ -130,8 +130,8 @@ class Rid {
   
   _getValue(attribute) {
     if (!this.data?.[attribute]) return '';
-    const staticVal = this.data[attribute]?.value || '';
-    const dynamicVal = this.data[attribute]?.dynamicValue?.ValueText?.trim() || '';
+    const staticVal = this.data[attribute]?.value;
+    const dynamicVal = this.data[attribute]?.dynamicValue?.ValueText;
     return staticVal || dynamicVal;
   }
   
