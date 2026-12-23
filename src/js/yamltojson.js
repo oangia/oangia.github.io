@@ -119,9 +119,13 @@ class Rid {
   }
   
   _getOnSelected() {
-    const staticVal = this.data?.OnSelected?.value?.[0]?.value?.trim() || '';
+    const staticVal = []
+    for (const v of this.data?.OnSelected?.value) {
+      if (v.value != '') staticVal.push(v.value);
+    }
     const dynamicVal = this.data?.OnSelected?.dynamicValue?.ValueText?.trim() || '';
-    return staticVal || dynamicVal;
+    if (dynamicVal != '') staticVal.push(dynamicVal);
+    return staticVal;
   }
   
   _getValue(attribute) {
