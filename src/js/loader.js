@@ -6,7 +6,7 @@ const UNITY_TAG_IDS = [
 class ScriptLoader {
   static async _load(scriptName) {
     const [assetName, targetLabel] = scriptName.split('.');
-    return [assetName, targetLabel, await ScriptLoader._loadFromUrl(`${BasePath}${assetName}.asset`)];
+    return [assetName, targetLabel, await ScriptLoader._loadFromUrl(`${AssetPath}${assetName}.asset`)];
   }
 
   static async _loadFromUrl(url) {
