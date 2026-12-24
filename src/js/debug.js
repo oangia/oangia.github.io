@@ -77,3 +77,39 @@ class Debug {
 
 window.debug = new Debug();
 console.log(window.debug);
+
+function Log(item, args, color, bold = true) {
+  const list = Array.isArray(args) ? args : [args];
+  const [first, ...rest] = list;
+  if (item == null) {
+    item = {data:{playbackSpot:{lineIndex: '#'}}, rid: '.'};
+  }
+  if (!color && !bold) {
+    console.log(...list);
+    return;
+  }
+
+  // Browser DevTools (%c)
+  if (typeof window !== 'undefined' || typeof document !== 'undefined') {
+    const style = [
+      color ? `color: ${color}` : '',
+      bold ? 'font-weight: bold' : '',
+    ].filter(Boolean).join('; ');
+    console.log(`%c${(item.data.playbackSpot?.lineIndex || '0') + ' ' + first}`, style, ...rest, item.rid);
+    return;
+  }
+
+  // Node / terminal ANSI fallback
+  const ansi = {
+    black: 30, red: 31, green: 32, yellow: 33, blue: 34,
+    magenta: 35, cyan: 36, white: 37, gray: 90, grey: 90,
+    lime: 92,
+  };
+  const code = ansi[String(color).toLowerCase()];
+  const codes = [bold ? 1 : null, code ?? null].filter(Boolean);
+  if (codes.length) {
+    console.log(`\x1b[${codes.join(';')}m${first}\x1b[0m`, ...rest);
+  } else {
+    console.log(first, ...rest);
+  }
+}
