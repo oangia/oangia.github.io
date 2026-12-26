@@ -28,3 +28,124 @@ async function YamlUrlToJson(url) {
   }
   return YamlToJson(await res.text());
 }
+
+class NScriptLoader {
+  static async load(assetName) {
+    const docs = await YamlUrlToJson(`${ASSET_PATH}${assetName}.asset`);
+    const rawList = docs?.[0]?.MonoBehaviour?.references?.RefIds ?? [];
+    const result = [];
+    for (const rid of rawList) {
+      const newRid = new Rid(rid, rawList);
+      if (!newRid.isScriptLine) break;
+      result.push(newRid);
+    }
+    return result;
+  }
+}
+
+class UILoader {
+  static async load(name) {
+    console.log(`${UI_PATH}${name}.prefab`);
+    const docs = await YamlUrlToJson(`${UI_PATH}${name}.prefab`);
+    return UILoader.buildRootTree(docs);
+  }
+
+  static getReferenceResolution(root) {
+    const scaler = root?.components?.find(
+      (c) => c.kind === 'MonoBehaviour' && c.data?.m_ReferenceResolution
+    );
+    const res = scaler?.data?.m_ReferenceResolution;
+    return res?.x && res?.y ? res : null;
+  }
+
+  static buildRootTree(docs) {
+    const idOf = (ref) => {
+      const v = typeof ref === 'object' ? (ref?.fileID ?? ref?._fileId) : ref;
+      return v == null || String(v) === '0' ? null : String(v);
+    };
+    const kindOf = (doc) => Object.keys(doc || {}).find((k) => !k.startsWith('_'));
+
+    const goById = new Map();
+    const transformById = new Map();
+    const transformToGoId = new Map();
+    const goToTransformId = new Map();
+    const comps = [];
+
+    for (const doc of docs ?? []) {
+      const id = doc?._fileId != null ? String(doc._fileId) : null;
+      const kind = kindOf(doc);
+      if (!id || !kind) continue;
+      const data = doc[kind];
+
+      if (kind === 'GameObject') {
+        goById.set(id, {
+          id,
+          name: data?.m_Name ?? '',
+          active: Boolean(data?.m_IsActive),
+          components: [],
+          children: [],
+        });
+        for (const item of data?.m_Component ?? []) {
+          const cid = idOf(item?.component ?? item);
+          if (cid) transformToGoId.set(cid, id);
+        }
+      } else {
+        comps.push({ id, kind, data });
+        if (kind === 'RectTransform' || kind === 'Transform') {
+          transformById.set(id, data);
+        }
+      }
+    }
+
+    for (const c of comps) {
+      const goId = idOf(c.data?.m_GameObject) ?? transformToGoId.get(c.id);
+      const go = goId ? goById.get(goId) : null;
+      if (!go) continue;
+      go.components.push(c);
+      if (c.kind === 'RectTransform' || c.kind === 'Transform') {
+        transformToGoId.set(c.id, goId);
+        goToTransformId.set(goId, c.id);
+      }
+    }
+
+    let rootGo = null;
+    for (const go of goById.values()) {
+      const tid = goToTransformId.get(go.id);
+      const t = tid ? transformById.get(tid) : null;
+      if (!idOf(t?.m_Father)) {
+        rootGo = go;
+        break;
+      }
+    }
+    if (!rootGo) rootGo = goById.values().next().value ?? null;
+    if (!rootGo) return null;
+
+    const buildNode = (goId, seen = new Set()) => {
+      const go = goById.get(goId);
+      if (!go || seen.has(goId)) return null;
+      seen.add(goId);
+
+      const tid = goToTransformId.get(goId);
+      const t = tid ? transformById.get(tid) : null;
+      const childRefs = t?.m_Children ?? [];
+
+      const children = [];
+      for (const ref of childRefs) {
+        const childTid = idOf(ref);
+        const childGoId = childTid ? transformToGoId.get(childTid) : null;
+        const childNode = childGoId ? buildNode(childGoId, seen) : null;
+        if (childNode) children.push(childNode);
+      }
+
+      return {
+        id: go.id,
+        name: go.name,
+        active: go.active,
+        components: go.components,
+        children,
+      };
+    };
+
+    return buildNode(rootGo.id);
+  }
+}
