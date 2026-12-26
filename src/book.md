@@ -1,15 +1,15 @@
-# Daily Book Idea Explainer — Complete Specification & Schedule
+# Daily Book Idea Explainer — Schedule
 
 ## 1. Workflow Overview
 - **Workflow Name:** Daily Book Idea Explainer
 - **Purpose:** Extract true random, high-density, granular book ideas exclusively from the curated `book_lists` below, explaining exact causal mechanisms, constraints, trade-offs, failure modes, and edge cases rather than generic summaries.
 
 ## 2. Scheduling Cadence
-- **Frequency:** Every 4 days
-- **Interval:** 4 days
+- **Frequency:** Everyday
+- **Interval:** 1 day
 - **Time:** 09:26 AM (`09:26:00`)
 - **Timezone:** `Asia/Ho_Chi_Minh` (UTC+7)
-- **Ideas per Scheduled Run:** 4
+- **Ideas per Scheduled Run:** 1
 - **Previous Anchor Run:** `2026-12-23` at `09:26` (`Asia/Ho_Chi_Minh`)
 - **Next Scheduled Run:** `2026-12-27` at `09:26` (`Asia/Ho_Chi_Minh`)
 - **RRULE (iCalendar / VEVENT):**
