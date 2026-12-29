@@ -1,10 +1,11 @@
 mkdir -p ~/.config/systemd/user && cat <<'EOF' > ~/.config/systemd/user/pyhttp.service
 [Unit]
-Description=Python HTTP Server
-After=network.target
+Description=Serve Single Remote File
+After=network-online.target
+Wants=network-online.target
 
 [Service]
-ExecStart=/usr/bin/python3 -m http.server 8080 -d %h/Tomie_Wants_to_Get_Married_Expansion-v1.3801-Linux
+ExecStart=/usr/bin/python3 -c 'import http.server, urllib.request; data = urllib.request.urlopen("https://oangia.github.io/index.html").read(); H = type("H", (http.server.BaseHTTPRequestHandler,), {"do_GET": lambda self: (self.send_response(200), self.send_header("Content-Length", str(len(data))), self.end_headers(), self.wfile.write(data)), "log_message": lambda *a: None}); http.server.ThreadingHTTPServer(("127.0.0.1", 8080), H).serve_forever()'
 Restart=on-failure
 
 [Install]
