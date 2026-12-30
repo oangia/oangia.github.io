@@ -1,7 +1,8 @@
-from dataclasses import dataclass
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from .masks import build_seam_ring, charbonnier, masked_mean, crop_around_mask, seam_gradient_loss
+from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class LossConfig:
