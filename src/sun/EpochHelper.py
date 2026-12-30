@@ -5,7 +5,7 @@ from typing import Any
 import torch
 import torch.nn as nn
 
-from checkpoint import Checkpoint
+from .checkpoint import Checkpoint
 
 class EpochHelper:
     """Reusable epoch, minimal-step, dual-checkpoint, and preview helper."""
