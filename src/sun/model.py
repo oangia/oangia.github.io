@@ -18,7 +18,7 @@ class DoubleConv(nn.Module):
 
 
 class InpaintUNet(nn.Module):
-    def __init__(self, in_channels: int = 4, base_ch: int) -> None:
+    def __init__(self, in_channels: int = 4, base_ch: int = 64) -> None:
         super().__init__()
         self.enc1 = DoubleConv(in_channels, base_ch)
         self.enc2 = DoubleConv(base_ch, base_ch * 2)
