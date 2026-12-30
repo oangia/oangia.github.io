@@ -20,12 +20,10 @@ class LossConfig:
     lam_feat: float = 0.5
     lam_anti_avg: float = 0.75     # local contrast + gradient direction + complex FFT
     lam_freq_stage1: float = 0.2
-    lam_freq_stage2: float = 0.5
     seam_dilate_px: int = 6
     seam_erode_px: int = 2
     feat_pad_px: int = 16
     feat_scales: tuple[float, ...] = (1.0, 0.5)
-    stage1_epochs: int = 300
 
 
 class InpaintingLoss(nn.Module):
@@ -36,9 +34,7 @@ class InpaintingLoss(nn.Module):
         self.cfg = cfg if cfg is not None else LossConfig()
 
     def freq_for_epoch(self, epoch_num: int) -> float:
-        if epoch_num <= self.cfg.stage1_epochs:
-            return self.cfg.lam_freq_stage1
-        return self.cfg.lam_freq_stage2
+        return self.cfg.lam_freq_stage1
 
     @staticmethod
     def _avg_pool_reflect(x: torch.Tensor, k: int) -> torch.Tensor:
