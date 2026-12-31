@@ -5,5 +5,5 @@ from .losses import InpaintingLoss, LossConfig
 from .model import InpaintUNet
 from .checkpoint import Checkpoint
 
-from .video import VideoProcessing
-from .image import ImageProcessing
+from .video import VideoProcessor
+from .image import ImageProcessor
