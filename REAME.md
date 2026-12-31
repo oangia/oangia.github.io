@@ -66,7 +66,7 @@ Recursively extracts raw RGB frames (original resolution, no resizing) from vide
 
 | Method | Purpose | Returns |
 | --- | --- | --- |
-| `frames_from_videos_dir(video_dir, fps=None, limit=None, exts=VIDEO_EXTS)` | Batch-loads frames across a directory with a **global** `limit` cap; skips unreadable files with `[warn]`. | `(all_frames, sources)` where `sources` is `[(filename, per_video_frame_idx), ...]` |
+| `frames_from_videos_dir(video_dir, fps=None, limit=None)` | Batch-loads frames across a directory with a **global** `limit` cap; skips unreadable files with `[warn]`. | `(all_frames, sources)` where `sources` is `[(filename, per_video_frame_idx), ...]` |
 | `video_to_frames(path, fps=None, limit=None)` | Extracts frames from one video at `fps` sampling (`None` = all frames). | `list[np.ndarray]` (H×W×3 RGB) |
 | `find_video_files(video_dir, exts=VIDEO_EXTS)` | Recursively collects matching video paths. | `list[Path]` |
 
