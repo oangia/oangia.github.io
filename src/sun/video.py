@@ -1,17 +1,16 @@
 from pathlib import Path
+
 import cv2
 import numpy as np
 
 VIDEO_EXTS = (".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v")
 
-class VideoProcessor:
-    def __init__(self, exts: tuple[str, ...] = VIDEO_EXTS) -> None:
-        self.exts = tuple(exts)
 
+class VideoProcessor:
+    @staticmethod
     def find_video_files(
-        self,
         video_dir: Path | str,
-        exts: tuple[str, ...] | None = None,
+        exts: tuple[str, ...] = VIDEO_EXTS,
     ) -> list[Path]:
         video_dir = Path(video_dir)
         if not video_dir.exists():
@@ -19,15 +18,15 @@ class VideoProcessor:
         if not video_dir.is_dir():
             raise NotADirectoryError(f"Expected a directory: {video_dir.resolve()}")
 
-        ext_set = {e.lower() for e in (self.exts if exts is None else exts)}
+        ext_set = {e.lower() for e in exts}
         return [
             p
             for p in sorted(video_dir.rglob("*"))
             if p.is_file() and p.suffix.lower() in ext_set
         ]
 
+    @staticmethod
     def video_to_frames(
-        self,
         path: Path | str,
         fps: float | None = None,
         limit: int | None = None,
@@ -67,18 +66,17 @@ class VideoProcessor:
             raise RuntimeError(f"No frames read from video: {video_path.resolve()}")
         return frames
 
+    @staticmethod
     def frames_from_videos_dir(
-        self,
         video_dir: Path | str,
         fps: float | None = None,
         limit: int | None = None,
-        exts: tuple[str, ...] | None = None,
+        exts: tuple[str, ...] = VIDEO_EXTS,
     ) -> tuple[list[np.ndarray], list[tuple[str, int]]]:
-        active_exts = self.exts if exts is None else exts
-        video_files = self.find_video_files(video_dir, exts=active_exts)
+        video_files = VideoProcessor.find_video_files(video_dir, exts=exts)
         if not video_files:
             raise RuntimeError(
-                f"No video files {active_exts} found in: {Path(video_dir).resolve()}"
+                f"No video files {exts} found in: {Path(video_dir).resolve()}"
             )
 
         all_frames: list[np.ndarray] = []
@@ -89,7 +87,9 @@ class VideoProcessor:
             if remaining == 0:
                 break
             try:
-                vid_frames = self.video_to_frames(vid_path, fps=fps, limit=remaining)
+                vid_frames = VideoProcessor.video_to_frames(
+                    vid_path, fps=fps, limit=remaining
+                )
             except Exception as exc:
                 print(f"[warn] skipping {vid_path.name}: {exc}")
                 continue
