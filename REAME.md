@@ -22,43 +22,6 @@ ckpt.save("checkpoints/best.pt", loss=loss, extra={"epoch": epoch})
 ckpt.load("checkpoints/periodic.pt")
 ```
 
-## Visualization
-
-
-
-```python
-
-from sun import show_panel_result
-
-
-
-show_panel_result(
-
-    [
-
-        ((rgb + 1.0) * 0.5, "input"),
-
-        ((masked_rgb + 1.0) * 0.5, "masked"),
-
-        (mask, "mask"),
-
-        ((comp + 1.0) * 0.5, "pred"),
-
-    ],
-
-    title=f"ep{epoch}",
-
-    idx=0,
-
-)
-
-```
-
-- `panels`: list of `(image, label)` pairs (tensors or NumPy arrays, 3D or 4D).
-
-- Floats are clipped to `[0.0, 1.0]` and scaled to `uint8`; map `[-1.0, 1.0]` tensors with `(x + 1.0) * 0.5`.
-
-- Single-channel inputs render as grayscale; `idx` selects the batch item.
 
 ### Video Processor
 
@@ -72,3 +35,14 @@ Recursively extracts raw RGB frames (original resolution, no resizing) from vide
 
 > Example: `VideoProcessor.frames_from_videos_dir(video_dir="/content/drive/MyDrive/ai/huib", fps=0.1, limit=10)`
 
+### Visualization
+
+Helpers in `visualization.py` for inspecting raw video frames and side-by-side model outputs (supports NumPy arrays and PyTorch tensors, converting CHW/batched/float inputs to displayable images).
+
+| Function | Purpose | Returns |
+| --- | --- | --- |
+| `display_frames(frames, cols=8, sources=None, figsize_scale=2.0)` | Plots frames in a grid; if `sources` is passed, titles tiles as `filename:0000`, otherwise by index. | `None` (renders and closes figure) |
+| `show_panel_result(panels, title="", idx=0, figsize_scale=3.0)` | Renders `(image, label)` pairs side by side for batch index `idx` (handles grayscale and RGB). | `None` (renders and closes figure) |
+| `to_img(x, idx=0)` | Normalizes a tensor or array to an H×W or H×W×3 `uint8` image. | `np.ndarray` |
+
+> Example: `display_frames(frames, sources=sources)` — pairs directly with `VideoProcessor.frames_from_videos_dir(...)`.
