@@ -4,3 +4,6 @@ from .viz import show_panel_result
 from .losses import InpaintingLoss, LossConfig
 from .model import InpaintUNet
 from .checkpoint import Checkpoint
+
+from .video import VideoProcessing
+from .image import ImageProcessing
