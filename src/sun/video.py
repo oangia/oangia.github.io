@@ -4,7 +4,7 @@ import numpy as np
 
 VIDEO_EXTS = (".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v")
 
-class VideoProcessing:
+class VideoProcessor:
     def __init__(self, exts: tuple[str, ...] = VIDEO_EXTS) -> None:
         self.exts = tuple(exts)
 
