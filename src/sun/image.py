@@ -2,21 +2,26 @@ from pathlib import Path
 from typing import Optional, Tuple, Union
 import cv2
 import numpy as np
+import torch
+
 
 class ImageProcessor:
     """Lightweight OpenCV wrapper for basic image operations."""
 
-    def __init__(self, image: np.ndarray) -> None:
-        if image is None or image.size == 0:
-            raise ValueError("Image array is empty or None.")
-        self.image = image.copy()
+    def __init__(self, image: Union[np.ndarray, str, Path], flags: int = cv2.IMREAD_UNCHANGED) -> None:
+        if isinstance(image, (str, Path)):
+            img = cv2.imread(str(image), flags)
+            if img is None:
+                raise FileNotFoundError(f"Could not read image: {image}")
+            self.image = img
+        else:
+            if image is None or not isinstance(image, np.ndarray) or image.size == 0:
+                raise ValueError("Image array is empty or None.")
+            self.image = image.copy()
 
     @classmethod
     def from_file(cls, path: Union[str, Path], flags: int = cv2.IMREAD_UNCHANGED) -> "ImageProcessor":
-        img = cv2.imread(str(path), flags)
-        if img is None:
-            raise FileNotFoundError(f"Could not read image: {path}")
-        return cls(img)
+        return cls(path, flags=flags)
 
     @property
     def shape(self) -> Tuple[int, ...]:
@@ -125,6 +130,47 @@ class ImageProcessor:
             rgba[..., 3] = alpha
 
         return ImageProcessor(rgba)
+
+    def to_tensor(
+        self,
+        size: Optional[int] = None,
+        interpolation: int = cv2.INTER_CUBIC,
+        normalize: str = "minus1_1",
+        is_rgb: Optional[bool] = None,
+        device: Optional[Union[str, torch.device]] = None,
+    ) -> torch.Tensor:
+        """Convert image to CHW float32 tensor (default range [-1, 1])."""
+        img = self.image
+        if size is not None and img.shape[:2] != (size, size):
+            img = cv2.resize(img, (size, size), interpolation=interpolation)
+
+        if img.ndim == 2:
+            tensor = torch.from_numpy(img).unsqueeze(0).to(dtype=torch.float32) / 255.0
+        else:
+            ch = img.shape[2]
+            if ch == 3:
+                # File loads are BGR; RGB frames from VideoProcessor are already RGB.
+                swap_rb = False if is_rgb is True else (True if is_rgb is None else False)
+                if swap_rb:
+                    img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+            elif ch == 4:
+                swap_rb = False if is_rgb is True else (True if is_rgb is None else False)
+                if swap_rb:
+                    img = cv2.cvtColor(img, cv2.COLOR_BGRA2RGBA)
+            tensor = torch.from_numpy(img).permute(2, 0, 1).to(dtype=torch.float32) / 255.0
+
+        if normalize == "minus1_1":
+            tensor = tensor.mul(2.0).sub(1.0)
+        elif normalize == "0_1":
+            pass
+        elif normalize == "none":
+            tensor = tensor.mul(255.0)
+        else:
+            raise ValueError(f"Unsupported normalize mode: {normalize}")
+
+        if device is not None:
+            tensor = tensor.to(device)
+        return tensor
 
     def save(self, path: Union[str, Path]) -> Path:
         out_path = Path(path)
