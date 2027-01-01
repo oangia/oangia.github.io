@@ -1,5 +1,17 @@
 ## `sun` 
 
+### Video Processor
+
+Recursively extracts raw RGB frames (original resolution, no resizing) from videos using static methods on `VideoProcessor`.
+
+| Method | Purpose | Returns |
+| --- | --- | --- |
+| `frames_from_videos_dir(video_dir, fps=None, limit=None)` | Batch-loads frames across a directory with a **global** `limit` cap; skips unreadable files with `[warn]`. | `(all_frames, sources)` where `sources` is `[(filename, per_video_frame_idx), ...]` |
+| `video_to_frames(path, fps=None, limit=None)` | Extracts frames from one video at `fps` sampling (`None` = all frames). | `list[np.ndarray]` (H×W×3 RGB) |
+| `find_video_files(video_dir, exts=VIDEO_EXTS)` | Recursively collects matching video paths. | `list[Path]` |
+
+> Example: `VideoProcessor.frames_from_videos_dir(video_dir="/content/drive/MyDrive/ai/huib", fps=0.1, limit=10)`
+
 ### Checkpoint
 
 ```python
@@ -23,17 +35,6 @@ ckpt.load("checkpoints/periodic.pt")
 ```
 
 
-### Video Processor
-
-Recursively extracts raw RGB frames (original resolution, no resizing) from videos using static methods on `VideoProcessor`.
-
-| Method | Purpose | Returns |
-| --- | --- | --- |
-| `frames_from_videos_dir(video_dir, fps=None, limit=None)` | Batch-loads frames across a directory with a **global** `limit` cap; skips unreadable files with `[warn]`. | `(all_frames, sources)` where `sources` is `[(filename, per_video_frame_idx), ...]` |
-| `video_to_frames(path, fps=None, limit=None)` | Extracts frames from one video at `fps` sampling (`None` = all frames). | `list[np.ndarray]` (H×W×3 RGB) |
-| `find_video_files(video_dir, exts=VIDEO_EXTS)` | Recursively collects matching video paths. | `list[Path]` |
-
-> Example: `VideoProcessor.frames_from_videos_dir(video_dir="/content/drive/MyDrive/ai/huib", fps=0.1, limit=10)`
 
 ### Visualization
 
