@@ -1,58 +1,59 @@
 import torch
 import torch.nn as nn
+from .dit_models import DiT
 
-class DoubleConv(nn.Module):
-    def __init__(self, in_ch: int, out_ch: int) -> None:
+class DiTInpaintBackbone(nn.Module):
+    def __init__(
+        self,
+        input_size: int = 16,
+        patch_size: int = 2,
+        hidden_size: int = 768,
+        depth: int = 12,
+        num_heads: int = 12,
+        latent_ch: int = 4,
+        num_classes: int = 1000,
+        learn_sigma: bool = False,
+    ):
         super().__init__()
-        self.net = nn.Sequential(
-            nn.Conv2d(in_ch, out_ch, 3, padding=1, bias=False),
-            nn.BatchNorm2d(out_ch),
-            nn.SiLU(inplace=True),
-            nn.Conv2d(out_ch, out_ch, 3, padding=1, bias=False),
-            nn.BatchNorm2d(out_ch),
-            nn.SiLU(inplace=True),
+        self.latent_ch = latent_ch
+        in_ch = latent_ch * 2 + 1
+
+        self.dit = DiT(
+            input_size=input_size,
+            patch_size=patch_size,
+            in_channels=latent_ch,
+            hidden_size=hidden_size,
+            depth=depth,
+            num_heads=num_heads,
+            num_classes=num_classes,
+            learn_sigma=learn_sigma,
         )
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.net(x)
+        old = self.dit.x_embedder.proj
+        new = nn.Conv2d(
+            in_ch,
+            old.out_channels,
+            kernel_size=old.kernel_size,
+            stride=old.stride,
+            bias=old.bias is not None,
+        )
+        with torch.no_grad():
+            new.weight.zero_()
+            new.weight[:, :latent_ch] = old.weight
+            if old.bias is not None:
+                new.bias.copy_(old.bias)
 
+        self.dit.x_embedder.proj = new
+        self.dit.in_channels = in_ch
 
-class InpaintUNet(nn.Module):
-    def __init__(self, in_channels: int = 4, base_ch: int = 64) -> None:
-        super().__init__()
-        self.enc1 = DoubleConv(in_channels, base_ch)
-        self.enc2 = DoubleConv(base_ch, base_ch * 2)
-        self.enc3 = DoubleConv(base_ch * 2, base_ch * 4)
-        self.enc4 = DoubleConv(base_ch * 4, base_ch * 8)
-
-        self.pool = nn.MaxPool2d(2)
-        self.bottleneck = DoubleConv(base_ch * 8, base_ch * 16)
-
-        self.up4 = nn.ConvTranspose2d(base_ch * 16, base_ch * 8, 2, stride=2)
-        self.dec4 = DoubleConv(base_ch * 16, base_ch * 8)
-
-        self.up3 = nn.ConvTranspose2d(base_ch * 8, base_ch * 4, 2, stride=2)
-        self.dec3 = DoubleConv(base_ch * 8, base_ch * 4)
-
-        self.up2 = nn.ConvTranspose2d(base_ch * 4, base_ch * 2, 2, stride=2)
-        self.dec2 = DoubleConv(base_ch * 4, base_ch * 2)
-
-        self.up1 = nn.ConvTranspose2d(base_ch * 2, base_ch, 2, stride=2)
-        self.dec1 = DoubleConv(base_ch * 2, base_ch)
-
-        self.out_conv = nn.Conv2d(base_ch, 3, kernel_size=1)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        e1 = self.enc1(x)
-        e2 = self.enc2(self.pool(e1))
-        e3 = self.enc3(self.pool(e2))
-        e4 = self.enc4(self.pool(e3))
-
-        b = self.bottleneck(self.pool(e4))
-
-        d4 = self.dec4(torch.cat([self.up4(b), e4], dim=1))
-        d3 = self.dec3(torch.cat([self.up3(d4), e3], dim=1))
-        d2 = self.dec2(torch.cat([self.up2(d3), e2], dim=1))
-        d1 = self.dec1(torch.cat([self.up1(d2), e1], dim=1))
-
-        return torch.sigmoid(self.out_conv(d1))
+    def forward(
+        self,
+        z_t: torch.Tensor,
+        masked_lat: torch.Tensor,
+        mask_lat: torch.Tensor,
+        t: torch.Tensor,
+        y: torch.Tensor,
+    ) -> torch.Tensor:
+        x_in = torch.cat([z_t, masked_lat, mask_lat], dim=1)
+        out = self.dit(x_in, t, y)
+        return out[0] if isinstance(out, (tuple, list)) else out
