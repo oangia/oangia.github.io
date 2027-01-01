@@ -136,7 +136,6 @@ class ImageProcessor:
         size: Optional[int] = None,
         interpolation: int = cv2.INTER_CUBIC,
         normalize: str = "minus1_1",
-        is_rgb: Optional[bool] = None,
         device: Optional[Union[str, torch.device]] = None,
     ) -> torch.Tensor:
         """Convert image to CHW float32 tensor (default range [-1, 1])."""
@@ -148,15 +147,6 @@ class ImageProcessor:
             tensor = torch.from_numpy(img).unsqueeze(0).to(dtype=torch.float32) / 255.0
         else:
             ch = img.shape[2]
-            if ch == 3:
-                # File loads are BGR; RGB frames from VideoProcessor are already RGB.
-                swap_rb = False if is_rgb is True else (True if is_rgb is None else False)
-                if swap_rb:
-                    img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-            elif ch == 4:
-                swap_rb = False if is_rgb is True else (True if is_rgb is None else False)
-                if swap_rb:
-                    img = cv2.cvtColor(img, cv2.COLOR_BGRA2RGBA)
             tensor = torch.from_numpy(img).permute(2, 0, 1).to(dtype=torch.float32) / 255.0
 
         if normalize == "minus1_1":
