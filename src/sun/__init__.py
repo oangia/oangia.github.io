@@ -6,3 +6,8 @@ from .masks import random_inpaint_mask
 from .losses import InpaintingLoss, LossConfig
 from .model import InpaintUNet
 from .checkpoint import Checkpoint
+
+from IPython.display import Image as IPyImage, display
+
+def show_image(path) -> None:
+    display(IPyImage(filename=str(path)))
