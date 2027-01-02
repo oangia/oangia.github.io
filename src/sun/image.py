@@ -47,6 +47,29 @@ class ImageProcessor:
             raise ValueError(f"Invalid crop box after clamping: ({left}, {top}, {right}, {bottom})")
         return ImageProcessor(self.image[top:bottom, left:right])
 
+    def to_frame(self, bgr: bool = False, keep_3ch: bool = False) -> np.ndarray:
+        """Return image as a contiguous uint8 HWC frame (RGB by default)."""
+        img = self.image
+        if img.dtype != np.uint8:
+            if np.issubdtype(img.dtype, np.floating):
+                max_val = float(img.max()) if img.size else 1.0
+                scale = 255.0 if max_val <= 1.0 else 1.0
+                img = np.clip(img * scale, 0, 255).astype(np.uint8)
+            else:
+                img = np.clip(img, 0, 255).astype(np.uint8)
+
+        if img.ndim == 2:
+            out = cv2.cvtColor(img, cv2.COLOR_GRAY2RGB) if keep_3ch else img.copy()
+        elif img.shape[2] == 3:
+            out = img.copy() if bgr else cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        elif img.shape[2] == 4:
+            code = cv2.COLOR_BGRA2BGR if bgr else cv2.COLOR_BGRA2RGB
+            out = cv2.cvtColor(img, code)
+        else:
+            raise ValueError(f"Unsupported channel count for frame conversion: {img.shape}")
+
+        return np.ascontiguousarray(out)
+        
     def resize(
         self,
         width: Optional[int] = None,
