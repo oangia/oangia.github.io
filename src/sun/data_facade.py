@@ -2,7 +2,7 @@ from .image import ImageProcessor
 from .video import VideoProcessor
 from pathlib import Path
 
-class DataFacede:
+class DataFacade:
     IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
     VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"}
 
